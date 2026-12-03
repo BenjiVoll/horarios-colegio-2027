@@ -345,21 +345,23 @@ function getInstitutionalBaseData(includeScheduleAssignments = true) {
   const requirements = [];
   const reqByCourseAndCode = {};
 
-  Object.keys(coursePlans).forEach((courseId) => {
-    coursePlans[courseId].forEach((item) => {
-      const id = `req_${courseId}_${item.shortCode}`;
-      const reqObj = {
-        id,
-        courseId,
-        shortCode: item.shortCode,
-        subject: item.subject,
-        teacherId: item.teacherId,
-        hoursPerWeek: item.hoursPerWeek
-      };
-      requirements.push(reqObj);
-      reqByCourseAndCode[`${courseId}__${item.shortCode}`] = reqObj;
+  if (includeScheduleAssignments) {
+    Object.keys(coursePlans).forEach((courseId) => {
+      coursePlans[courseId].forEach((item) => {
+        const id = `req_${courseId}_${item.shortCode}`;
+        const reqObj = {
+          id,
+          courseId,
+          shortCode: item.shortCode,
+          subject: item.subject,
+          teacherId: item.teacherId,
+          hoursPerWeek: item.hoursPerWeek
+        };
+        requirements.push(reqObj);
+        reqByCourseAndCode[`${courseId}__${item.shortCode}`] = reqObj;
+      });
     });
-  });
+  }
 
   const assignments = {};
 
@@ -455,5 +457,394 @@ function getInstitutionalBaseData(includeScheduleAssignments = true) {
     assignments,
     teacherUnavailable: {}
   };
+}
+
+/* ==========================================================================
+   DATOS OFICIALES CARGA HORARIA 2027 (NÓMINA, JEFATURAS, ASISTENTES Y PLAN)
+   ========================================================================== */
+function getInstitutional2027Data(includeOfficialPlan = true) {
+  const base = getInstitutionalBaseData(false);
+  const periods = base.periods;
+
+  const stdNonTeaching =
+    'Planificación 40% | Consejo Profesores | DPD Depto/ABP | DPD Evaluación Docente | Atención Apoderados';
+
+  const teachers = [
+    {
+      id: 't_kh',
+      initials: 'KH',
+      name: 'KATHERINE HENRÍQUEZ',
+      specialty: 'JEFATURA 1º AÑO — Ed. Básica',
+      maxHours: 21,
+      otherLectivasHours: 0,
+      sepHours: 0,
+      contractChrono: 38,
+      pieInfo: 'PIE',
+      sepDetail: 'Lenguaje 1º (8h), Matemática 1º (6h), Historia 1º (3h), Cs. Naturales 1º (3h), Orientación 1º (1h).',
+      nonTeachingDetail: stdNonTeaching,
+      color: '#9333ea'
+    },
+    {
+      id: 't_ml',
+      initials: 'ML',
+      name: 'MELISSA LUENGO',
+      specialty: 'JEFATURA 2º AÑO — Ed. Básica',
+      maxHours: 21,
+      otherLectivasHours: 0,
+      sepHours: 0,
+      contractChrono: 38,
+      pieInfo: 'PIE',
+      sepDetail: 'Lenguaje 2º (8h), Matemática 2º (6h), Historia 2º (3h), Cs. Naturales 2º (3h), Orientación 2º (1h).',
+      nonTeachingDetail: stdNonTeaching,
+      color: '#2563eb'
+    },
+    {
+      id: 't_dj',
+      initials: 'DJ',
+      name: 'DANIELA JEREZ',
+      specialty: 'JEFATURA 3º AÑO — Ed. Básica',
+      maxHours: 21,
+      otherLectivasHours: 0,
+      sepHours: 0,
+      contractChrono: 38,
+      pieInfo: 'PIE',
+      sepDetail: 'Lenguaje 3º (8h), Matemática 3º (6h), Historia 3º (3h), Cs. Naturales 3º (3h), Orientación 3º (1h).',
+      nonTeachingDetail: stdNonTeaching,
+      color: '#0891b2'
+    },
+    {
+      id: 't_ac',
+      initials: 'AC',
+      name: 'ARIEL CÁRDENAS',
+      specialty: 'JEFATURA 4º AÑO — Ed. Básica',
+      maxHours: 15,
+      otherLectivasHours: 0,
+      sepHours: 0,
+      contractChrono: 38,
+      pieInfo: 'PIE',
+      sepDetail: 'Lenguaje 4º (8h), Historia 4º (3h), Cs. Naturales 4º (3h), Orientación 4º (1h).',
+      nonTeachingDetail: stdNonTeaching,
+      color: '#16a34a'
+    },
+    {
+      id: 't_ro',
+      initials: 'RO',
+      name: 'ROSALET',
+      specialty: 'JEFATURA 5º AÑO — Orientación',
+      maxHours: 1,
+      otherLectivasHours: 0,
+      sepHours: 0,
+      contractChrono: 30,
+      pieInfo: '',
+      sepDetail: 'Jefatura y Orientación 5º Básico (1h).',
+      nonTeachingDetail: stdNonTeaching,
+      color: '#059669'
+    },
+    {
+      id: 't_mp',
+      initials: 'MP',
+      name: 'MANUEL PARRA',
+      specialty: 'JEFATURA 6º AÑO — Matemática / Cs. Naturales',
+      maxHours: 41,
+      otherLectivasHours: 0,
+      sepHours: 0,
+      contractChrono: 44,
+      pieInfo: 'PIE',
+      sepDetail:
+        'Matemática 5º a 8º (24h), Cs. Naturales 5º a 8º (16h), Orientación 6º (1h). Observación: suma 41h pedag. (jornada tiene 38 bloques).',
+      nonTeachingDetail: stdNonTeaching,
+      color: '#0284c7'
+    },
+    {
+      id: 't_ff',
+      initials: 'FF',
+      name: 'FABIÁN FIGUEROA',
+      specialty: 'JEFATURA 7º AÑO — Lenguaje / Historia',
+      maxHours: 41,
+      otherLectivasHours: 0,
+      sepHours: 0,
+      contractChrono: 44,
+      pieInfo: 'PIE',
+      sepDetail:
+        'Lenguaje 5º a 8º (24h), Historia 5º a 8º (16h), Orientación 7º (1h). Observación: suma 41h pedag. (jornada tiene 38 bloques).',
+      nonTeachingDetail: stdNonTeaching,
+      color: '#dc2626'
+    },
+    {
+      id: 't_tc',
+      initials: 'TC',
+      name: 'TAMARA CAMUS',
+      specialty: 'JEFATURA 8º AÑO — Artes / Tecnología',
+      maxHours: 25,
+      otherLectivasHours: 0,
+      sepHours: 0,
+      contractChrono: 38,
+      pieInfo: 'PIE',
+      sepDetail: 'Tecnología 1º a 8º (8h), Artes Visuales 1º a 8º (16h), Orientación 8º (1h).',
+      nonTeachingDetail: stdNonTeaching,
+      color: '#ea580c'
+    },
+    {
+      id: 't_ap',
+      initials: 'AP',
+      name: 'ANGELA PETERS',
+      specialty: 'INGLÉS (Kº a 8º)',
+      maxHours: 24,
+      otherLectivasHours: 2,
+      sepHours: 0,
+      contractChrono: 32,
+      pieInfo: '',
+      sepDetail: 'Inglés 1º a 4º (8h), Inglés 5º a 8º (16h) + Otras Lectivas: Inglés Kº (2h).',
+      nonTeachingDetail: stdNonTeaching,
+      color: '#7c3aed'
+    },
+    {
+      id: 't_vm',
+      initials: 'VM',
+      name: 'VALESKA MARTÍNEZ',
+      specialty: 'MÚSICA (1º a 8º)',
+      maxHours: 14,
+      otherLectivasHours: 0,
+      sepHours: 0,
+      contractChrono: 26,
+      pieInfo: '',
+      sepDetail: 'Música 1º a 6º Básico (12h) y Música 7º y 8º Básico (2h).',
+      nonTeachingDetail: stdNonTeaching,
+      color: '#db2777'
+    },
+    {
+      id: 't_fa',
+      initials: 'FA',
+      name: 'FRANCISCO AGUILERA',
+      specialty: 'EDUCACIÓN FÍSICA (Kº a 8º — 26 hrs)',
+      maxHours: 24,
+      otherLectivasHours: 2,
+      sepHours: 0,
+      contractChrono: 35,
+      pieInfo: '',
+      sepDetail:
+        '26 hrs de Kº a 8º: Ed. Física 1º a 4º (16h), 5º a 8º (8h) + Ed. Física Kº (2h). Con co-docencia DANI (SEP) de 1º a 7º.',
+      nonTeachingDetail: stdNonTeaching,
+      color: '#0d9488'
+    },
+    {
+      id: 't_dani',
+      initials: 'DAN',
+      name: 'DANI (SEP)',
+      specialty: 'APOYO SEP EDUCACIÓN FÍSICA (1º a 7º)',
+      maxHours: 22,
+      otherLectivasHours: 0,
+      sepHours: 0,
+      contractChrono: 30,
+      pieInfo: 'SEP',
+      sepDetail: 'Co-docencia / Apoyo SEP en el mismo bloque junto a Francisco Aguilera en Ed. Física: 1º a 4º (16h) y 5º a 7º (6h).',
+      nonTeachingDetail: stdNonTeaching,
+      color: '#14b8a6'
+    },
+    {
+      id: 't_ps',
+      initials: 'PS',
+      name: 'PEDRO SILVA',
+      specialty: 'RELIGIÓN / MATEMÁTICA',
+      maxHours: 22,
+      otherLectivasHours: 0,
+      sepHours: 0,
+      contractChrono: 38,
+      pieInfo: '',
+      sepDetail: 'Matemática 4º Básico (6h) + Religión 1º a 8º Básico (16h).',
+      nonTeachingDetail: stdNonTeaching,
+      color: '#ca8a04'
+    },
+    {
+      id: 't_taller',
+      initials: 'T',
+      name: 'EQUIPO TALLERES SEP (1º y 2º CICLO)',
+      specialty: 'TALLER ELECTIVO (MARTES) Y ROTATIVO (JUEVES)',
+      maxHours: 36,
+      otherLectivasHours: 0,
+      sepHours: 0,
+      contractChrono: 36,
+      pieInfo: 'Simultáneo por Ciclo',
+      isMultiCourseWorkshop: true,
+      sepDetail: 'Taller Electivo Martes (1º a 4º: 2h, 5º a 8º: 4h) y Taller Rotativo Jueves (1º a 8º: 2h).',
+      nonTeachingDetail: '',
+      color: '#64748b'
+    }
+  ];
+
+  const courses = [
+    { id: 'c1', short: '1º', name: '1º Año Básico', headTeacherId: 't_kh', assistantName: 'Mary' },
+    { id: 'c2', short: '2º', name: '2º Año Básico', headTeacherId: 't_ml', assistantName: 'Karina' },
+    { id: 'c3', short: '3º', name: '3º Año Básico', headTeacherId: 't_dj', assistantName: 'Jeny' },
+    { id: 'c4', short: '4º', name: '4º Año Básico', headTeacherId: 't_ac', assistantName: '' },
+    { id: 'c5', short: '5º', name: '5º Año Básico', headTeacherId: 't_ro', assistantName: '' },
+    { id: 'c6', short: '6º', name: '6º Año Básico', headTeacherId: 't_mp', assistantName: '' },
+    { id: 'c7', short: '7º', name: '7º Año Básico', headTeacherId: 't_ff', assistantName: '' },
+    { id: 'c8', short: '8º', name: '8º Año Básico', headTeacherId: 't_tc', assistantName: '' }
+  ];
+
+  const coursePlans2027 = {
+    c1: [
+      { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_kh', hoursPerWeek: 8 },
+      { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 2 },
+      { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_kh', hoursPerWeek: 6 },
+      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_kh', hoursPerWeek: 3 },
+      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_kh', hoursPerWeek: 3 },
+      { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
+      { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_tc', hoursPerWeek: 2 },
+      { shortCode: 'MUS', subject: 'MÚSICA', teacherId: 't_vm', hoursPerWeek: 2 },
+      { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 4 },
+      { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
+      { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_kh', hoursPerWeek: 1 },
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p5', 'p6'] }
+    ],
+    c2: [
+      { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ml', hoursPerWeek: 8 },
+      { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 2 },
+      { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_ml', hoursPerWeek: 6 },
+      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ml', hoursPerWeek: 3 },
+      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_ml', hoursPerWeek: 3 },
+      { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
+      { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_tc', hoursPerWeek: 2 },
+      { shortCode: 'MUS', subject: 'MÚSICA', teacherId: 't_vm', hoursPerWeek: 2 },
+      { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 4 },
+      { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
+      { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_ml', hoursPerWeek: 1 },
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p5', 'p6'] }
+    ],
+    c3: [
+      { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_dj', hoursPerWeek: 8 },
+      { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 2 },
+      { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_dj', hoursPerWeek: 6 },
+      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_dj', hoursPerWeek: 3 },
+      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_dj', hoursPerWeek: 3 },
+      { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
+      { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_tc', hoursPerWeek: 2 },
+      { shortCode: 'MUS', subject: 'MÚSICA', teacherId: 't_vm', hoursPerWeek: 2 },
+      { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 4 },
+      { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
+      { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_dj', hoursPerWeek: 1 },
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p5', 'p6'] }
+    ],
+    c4: [
+      { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ac', hoursPerWeek: 8 },
+      { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 2 },
+      { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_ps', hoursPerWeek: 6 },
+      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ac', hoursPerWeek: 3 },
+      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_ac', hoursPerWeek: 3 },
+      { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
+      { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_tc', hoursPerWeek: 2 },
+      { shortCode: 'MUS', subject: 'MÚSICA', teacherId: 't_vm', hoursPerWeek: 2 },
+      { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 4 },
+      { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
+      { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_ac', hoursPerWeek: 1 },
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p5', 'p6'] }
+    ],
+    c5: [
+      { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ff', hoursPerWeek: 6 },
+      { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 4 },
+      { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_mp', hoursPerWeek: 6 },
+      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ff', hoursPerWeek: 4 },
+      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_mp', hoursPerWeek: 4 },
+      { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
+      { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_tc', hoursPerWeek: 2 },
+      { shortCode: 'MUS', subject: 'MÚSICA', teacherId: 't_vm', hoursPerWeek: 2 },
+      { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 2 },
+      { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
+      { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_ro', hoursPerWeek: 1 },
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 4, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6', 'p7', 'p8'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p7', 'p8'] }
+    ],
+    c6: [
+      { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ff', hoursPerWeek: 6 },
+      { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 4 },
+      { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_mp', hoursPerWeek: 6 },
+      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ff', hoursPerWeek: 4 },
+      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_mp', hoursPerWeek: 4 },
+      { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
+      { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_tc', hoursPerWeek: 2 },
+      { shortCode: 'MUS', subject: 'MÚSICA', teacherId: 't_vm', hoursPerWeek: 2 },
+      { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 2 },
+      { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
+      { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_mp', hoursPerWeek: 1 },
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 4, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6', 'p7', 'p8'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p7', 'p8'] }
+    ],
+    c7: [
+      { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ff', hoursPerWeek: 6 },
+      { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 4 },
+      { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_mp', hoursPerWeek: 6 },
+      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ff', hoursPerWeek: 4 },
+      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_mp', hoursPerWeek: 4 },
+      { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
+      { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_tc', hoursPerWeek: 2 },
+      { shortCode: 'MUS', subject: 'MÚSICA', teacherId: 't_vm', hoursPerWeek: 1 },
+      { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 2 },
+      { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
+      { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_ff', hoursPerWeek: 1 },
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 4, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6', 'p7', 'p8'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p7', 'p8'] }
+    ],
+    c8: [
+      { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ff', hoursPerWeek: 6 },
+      { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 4 },
+      { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_mp', hoursPerWeek: 6 },
+      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ff', hoursPerWeek: 4 },
+      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_mp', hoursPerWeek: 4 },
+      { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
+      { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_tc', hoursPerWeek: 2 },
+      { shortCode: 'MUS', subject: 'MÚSICA', teacherId: 't_vm', hoursPerWeek: 1 },
+      { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', hoursPerWeek: 2 },
+      { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
+      { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_tc', hoursPerWeek: 1 },
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 4, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6', 'p7', 'p8'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p7', 'p8'] }
+    ]
+  };
+
+  const requirements = [];
+  if (includeOfficialPlan) {
+    Object.keys(coursePlans2027).forEach((courseId) => {
+      coursePlans2027[courseId].forEach((item) => {
+        requirements.push({
+          id: `req_${courseId}_${item.shortCode}`,
+          courseId,
+          shortCode: item.shortCode,
+          subject: item.subject,
+          teacherId: item.teacherId,
+          secondTeacherId: null,
+          coTeacherId: item.coTeacherId || null,
+          hoursPerWeek: item.hoursPerWeek,
+          fixedDayIndex: item.fixedDayIndex ?? null,
+          preferredPeriodIds: item.preferredPeriodIds || null,
+          room: '',
+          isManualPlan: true
+        });
+      });
+    });
+  }
+
+  return {
+    teachers,
+    courses,
+    periods,
+    requirements,
+    assignments: {},
+    teacherUnavailable: {}
+  };
+}
+
+/**
+ * Devuelve la plantilla institucional según el año escolar solicitado.
+ */
+function getDefaultDataForYear(year, includeScheduleAssignments = false) {
+  if (String(year).trim() === '2027') {
+    return getInstitutional2027Data(true);
+  }
+  return getInstitutionalBaseData(includeScheduleAssignments);
 }
 

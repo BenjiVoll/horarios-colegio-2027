@@ -120,7 +120,12 @@ function validateTeacherPayload(raw, teachersList, editingId = '') {
     };
   }
 
-  const maxH = parseBoundedInt(raw.maxHours, 0, 44, 'Hrs Máx. Cursos (1º-8º)');
+  const maxH = parseBoundedInt(
+    raw.maxHours === '' || raw.maxHours === undefined || raw.maxHours === null ? 44 : raw.maxHours,
+    0,
+    44,
+    'Hrs Ref. Cursos (1º-8º)'
+  );
   if (!maxH.ok) return { ok: false, fieldId: 'teacherMaxHoursInput', error: maxH.error };
 
   const otherH = parseBoundedInt(raw.otherLectivasHours === '' ? 0 : raw.otherLectivasHours, 0, 44, 'Otras Lectivas (Kº/CRA)');
@@ -129,7 +134,12 @@ function validateTeacherPayload(raw, teachersList, editingId = '') {
   const sepH = parseBoundedInt(raw.sepHours === '' ? 0 : raw.sepHours, 0, 30, 'Horas SEP');
   if (!sepH.ok) return { ok: false, fieldId: 'teacherSepHoursInput', error: sepH.error };
 
-  const contractH = parseBoundedInt(raw.contractChrono, 1, 44, 'Contrato (Hrs Cronológicas)');
+  const contractH = parseBoundedInt(
+    raw.contractChrono === '' || raw.contractChrono === undefined || raw.contractChrono === null ? 38 : raw.contractChrono,
+    1,
+    44,
+    'Contrato (Hrs Cronológicas)'
+  );
   if (!contractH.ok) return { ok: false, fieldId: 'teacherContractChronoInput', error: contractH.error };
 
   if (pieInfo.length > 60) {
@@ -184,6 +194,8 @@ function validateRequirementPayload(raw, stateRef, courseId, editingId = '') {
   const subject = String(raw.subject || '').trim();
   const shortCode = String(raw.shortCode || '').trim().toUpperCase();
   const teacherId = String(raw.teacherId || '').trim();
+  const rawSecondTeacherId = String(raw.secondTeacherId || '').trim();
+  const rawCoTeacherId = String(raw.coTeacherId || '').trim();
   const room = String(raw.room || '').trim();
 
   if (subject.length < 2 || subject.length > 80) {
@@ -194,6 +206,46 @@ function validateRequirementPayload(raw, stateRef, courseId, editingId = '') {
   }
   if (!teacherId || !(stateRef.teachers || []).some((t) => t.id === teacherId)) {
     return { ok: false, fieldId: 'reqTeacherSelect', error: 'Debes seleccionar un profesor encargado válido.' };
+  }
+
+  const courseObj = (stateRef.courses || []).find((c) => c.id === courseId);
+  const allowsTwoTeachers = canCourseSubjectHaveTwoTeachers(courseObj || courseId, subject, shortCode);
+  let secondTeacherId = '';
+
+  if (rawSecondTeacherId) {
+    if (!allowsTwoTeachers) {
+      return {
+        ok: false,
+        fieldId: 'reqSecondTeacherSelect',
+        error: 'Solo Lenguaje y Matemática de 1º a 4º Básico permiten asignar un 2º profesor en el curso.'
+      };
+    }
+    if (!(stateRef.teachers || []).some((t) => t.id === rawSecondTeacherId)) {
+      return { ok: false, fieldId: 'reqSecondTeacherSelect', error: 'El 2º profesor seleccionado no es válido.' };
+    }
+    if (rawSecondTeacherId === teacherId) {
+      return {
+        ok: false,
+        fieldId: 'reqSecondTeacherSelect',
+        error: 'El 2º profesor debe ser distinto al 1º profesor encargado.'
+      };
+    }
+    secondTeacherId = rawSecondTeacherId;
+  }
+
+  let coTeacherId = '';
+  if (rawCoTeacherId) {
+    if (!(stateRef.teachers || []).some((t) => t.id === rawCoTeacherId)) {
+      return { ok: false, fieldId: 'reqCoTeacherSelect', error: 'El co-docente / apoyo SEP seleccionado no es válido.' };
+    }
+    if (rawCoTeacherId === teacherId || (secondTeacherId && rawCoTeacherId === secondTeacherId)) {
+      return {
+        ok: false,
+        fieldId: 'reqCoTeacherSelect',
+        error: 'El co-docente SEP en sala debe ser distinto al profesor titular.'
+      };
+    }
+    coTeacherId = rawCoTeacherId;
   }
 
   const hrs = parseBoundedInt(raw.hoursPerWeek, 1, 20, 'Hrs Semanales');
@@ -217,12 +269,14 @@ function validateRequirementPayload(raw, stateRef, courseId, editingId = '') {
     };
   }
 
-  // Validar que la suma total de horas del plan del curso no supere los bloques semanales de la jornada
+  // Validar que la suma referencial del plan del curso no supere excesivamente la jornada (permitir editar planes con alerta si ya venían sobre 38)
   const maxWeeklySlots = getTotalWeeklyClassSlots(stateRef.periods);
+  const existingReq = editingId ? (stateRef.requirements || []).find((r) => r.id === editingId) : null;
   const otherReqsHours = (stateRef.requirements || [])
     .filter((r) => r.courseId === courseId && r.id !== editingId)
     .reduce((acc, r) => acc + Number(r.hoursPerWeek || 0), 0);
-  if (otherReqsHours + hrs.value > maxWeeklySlots) {
+  const prevTotal = otherReqsHours + Number(existingReq?.hoursPerWeek || 0);
+  if (otherReqsHours + hrs.value > maxWeeklySlots && !(existingReq && otherReqsHours + hrs.value <= prevTotal)) {
     const remaining = Math.max(0, maxWeeklySlots - otherReqsHours);
     return {
       ok: false,
@@ -231,24 +285,14 @@ function validateRequirementPayload(raw, stateRef, courseId, editingId = '') {
     };
   }
 
-  // Si se edita una asignatura existente, validar que no queden más horas asignadas en calendario que el nuevo plan
-  if (editingId) {
-    const alreadyAssigned = getAssignedHoursForRequirement(editingId);
-    if (hrs.value < alreadyAssigned) {
-      return {
-        ok: false,
-        fieldId: 'reqHoursInput',
-        error: `No puedes bajar las horas a ${hrs.value}h porque ya hay ${alreadyAssigned} bloques asignados en el horario. Quita bloques primero.`
-      };
-    }
-  }
-
   return {
     ok: true,
     data: {
       subject,
       shortCode,
       teacherId,
+      secondTeacherId: secondTeacherId || null,
+      coTeacherId: coTeacherId || null,
       hoursPerWeek: hrs.value,
       room
     }

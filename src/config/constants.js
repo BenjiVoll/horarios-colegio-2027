@@ -28,6 +28,23 @@ const DAYS = [
   { index: 4, name: 'Viernes', short: 'VIE', maxClassBlocks: 6 }
 ];
 
+const SUBJECTS_CATALOG = [
+  { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN' },
+  { shortCode: 'MAT', subject: 'MATEMÁTICA' },
+  { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES' },
+  { shortCode: 'CN', subject: 'CIENCIAS NATURALES' },
+  { shortCode: 'ING', subject: 'INGLÉS' },
+  { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA' },
+  { shortCode: 'ART', subject: 'ARTES VISUALES' },
+  { shortCode: 'MUS', subject: 'MÚSICA' },
+  { shortCode: 'REL', subject: 'RELIGIÓN' },
+  { shortCode: 'TEC', subject: 'TECNOLOGÍA' },
+  { shortCode: 'ORI', subject: 'ORIENTACIÓN' },
+  { shortCode: 'TE', subject: 'TALLER ELECTIVO' },
+  { shortCode: 'TR', subject: 'TALLER ROTATIVO' },
+  { shortCode: 'PIE', subject: 'PIE COORDINACIÓN' }
+];
+
 let currentSchoolYear = '2026';
 let availableSchoolYears = ['2026', '2027'];
 let lastSyncedUpdatedAt = 0;
@@ -53,15 +70,27 @@ let state = {
 let ui = {
   activeCourseId: null,
   selectedPlanCourseId: null,
-  selectedPaletteReqId: null,
+  selectedPaletteReqId: null, // null | 'ERASER' | 'SWAP' | 'BRUSH'
+  selectedPaletteTeacherId: null,
+  brushSubjectCode: 'LENG', // Código del catálogo o 'CUSTOM'
+  brushCustomSubject: '',
+  brushCustomShortCode: '',
+  brushTeacherId: '',
+  brushCoTeacherId: '',
+  brushShowCoTeacher: false,
+  paletteSecondTeacherOpenReqId: null,
   activeViewTeacherId: null,
   selectedTeacherViewReqId: null,
+  teacherViewQuickCourseId: '',
+  teacherViewQuickSubjectCode: 'LENG',
+  teacherViewQuickReqId: '',
+  teacherViewModalSlot: null,
   availabilityEditMode: false,
   modalTargetSlot: null,
   swapSourceSlot: null,
   panoramaActiveDay: '0', // '0'..'4' o 'WEEK'
   panoramaHighlightTeacherId: '',
-  teacherWorkloadFilter: 'ALL', // 'ALL' | 'ALERT_65' | 'PENDING' | 'SEP'
+  teacherWorkloadFilter: 'ALL', // 'ALL' | 'ALERT_65' | 'WITH_HOURS' | 'NO_HOURS' | 'SEP'
   courseMobileDay: '0', // '0'..'4' o 'ALL' (solo afecta vista móvil <= 768px)
   teacherMobileDay: '0' // '0'..'4' o 'ALL' (solo afecta vista móvil <= 768px)
 };

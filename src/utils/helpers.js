@@ -105,3 +105,64 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function normalizeTextForMatch(str) {
+  return String(str ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Determina si un curso corresponde al 1º Ciclo Básico (1º a 4º Básico).
+ */
+function isFirstCycleCourse(courseOrId) {
+  const course =
+    typeof courseOrId === 'string'
+      ? (state.courses || []).find((c) => c.id === courseOrId)
+      : courseOrId;
+  if (!course) return false;
+  if (['c1', 'c2', 'c3', 'c4'].includes(String(course.id || '').trim())) {
+    return true;
+  }
+  const combined = normalizeTextForMatch(`${course.short || ''} ${course.name || ''}`);
+  if (combined.includes('medio') || combined.includes('kinder') || combined.includes('prekinder')) {
+    return false;
+  }
+  return /(^|\s)[1-4]\s*(º|°|o|er|ro|do|to)?(\s|$|basico|ano)/i.test(combined) ||
+    /\b(primero|segundo|tercero|cuarto)\b/i.test(combined);
+}
+
+/**
+ * Determina si una asignatura corresponde a Lenguaje o Matemática.
+ */
+function isLenguajeOrMatematica(subject, shortCode = '') {
+  const normSubj = normalizeTextForMatch(subject);
+  const normCode = normalizeTextForMatch(shortCode);
+  if (['leng', 'len', 'lyc', 'mat', 'mate'].includes(normCode)) {
+    return true;
+  }
+  return normSubj.includes('lenguaje') || normSubj.includes('matematica');
+}
+
+/**
+ * En 1º a 4º Básico, Lenguaje y Matemática permiten asignar hasta 2 profesores por curso (en bloques separados).
+ */
+function canCourseSubjectHaveTwoTeachers(courseOrId, subject, shortCode = '') {
+  return Boolean(isFirstCycleCourse(courseOrId) && isLenguajeOrMatematica(subject, shortCode));
+}
+
+/**
+ * Devuelve la lista única de IDs de profesores configurados en una asignatura (1 o hasta 2).
+ */
+function getRequirementTeacherIds(req) {
+  if (!req) return [];
+  const list = [];
+  if (req.teacherId) list.push(req.teacherId);
+  if (req.secondTeacherId && req.secondTeacherId !== req.teacherId) {
+    list.push(req.secondTeacherId);
+  }
+  return list;
+}
+
+

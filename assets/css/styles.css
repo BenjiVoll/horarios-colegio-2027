@@ -679,6 +679,16 @@ body {
   background: #ffffff;
   color: var(--text);
   outline: none;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.form-group .form-control,
+.brush-builder-box .form-control,
+.scheduler-sidebar select.form-control {
+  width: 100%;
+  display: block;
 }
 
 .form-control:focus {
@@ -721,6 +731,31 @@ body {
   grid-template-columns: 350px 1fr;
   gap: 1.15rem;
   align-items: start;
+}
+
+.scheduler-sidebar,
+.scheduler-main {
+  min-width: 0;
+}
+
+.sidebar-palette-card .card-header-flex,
+.sidebar-teacher-hours-card .card-header-flex {
+  padding: 0.75rem 0.9rem;
+  gap: 0.4rem;
+  flex-wrap: nowrap;
+}
+
+.sidebar-palette-card .card-header-flex h2,
+.sidebar-teacher-hours-card .card-header-flex h2 {
+  font-size: 0.93rem;
+  white-space: nowrap;
+}
+
+.palette-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
 }
 
 @media (max-width: 1100px) {
@@ -2474,8 +2509,13 @@ body {
     order: 3;
   }
 
-  .sidebar-actions-card {
+  .sidebar-teacher-hours-card {
     order: 4;
+    margin-bottom: 0;
+  }
+
+  .sidebar-actions-card {
+    order: 5;
     margin-bottom: 0;
   }
 
@@ -3079,6 +3119,499 @@ body {
     gap: 0.45rem;
     font-size: 0.72rem;
   }
+}
+
+/* ==========================================================================
+   MODO ASIGNACIÓN DIRECTA EN CALENDARIO Y 2 PROFESORES (1º A 4º LENG/MAT)
+   ========================================================================== */
+.palette-dual-card {
+  border: 2px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  padding: 0.5rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.palette-dual-card.has-active-selection {
+  border-color: var(--primary);
+  background: #f8fbff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.palette-dual-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.palette-dual-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.palette-dual-badge {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1e40af;
+  white-space: nowrap;
+}
+
+.palette-dual-teachers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+
+.palette-teacher-subrow {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.palette-teacher-subbtn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.36rem 0.52rem;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 7px;
+  background: #ffffff;
+  cursor: pointer;
+  text-align: left;
+  font-size: 0.76rem;
+  transition: all 0.12s ease;
+}
+
+.palette-teacher-subbtn:hover {
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+
+.palette-teacher-subbtn.selected {
+  border-color: var(--primary);
+  background: var(--primary-light);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.palette-teacher-subbtn-left {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.palette-teacher-subbtn-name {
+  font-weight: 700;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.palette-teacher-subbtn-hrs {
+  font-size: 0.71rem;
+  font-weight: 800;
+  padding: 0.1rem 0.38rem;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
+  flex-shrink: 0;
+}
+
+.palette-add-second-btn {
+  width: 100%;
+  padding: 0.28rem 0.5rem;
+  border: 1px dashed #93c5fd;
+  border-radius: 6px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.73rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  transition: background 0.12s ease;
+}
+
+.palette-add-second-btn:hover {
+  background: #dbeafe;
+}
+
+.palette-inline-second-box {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding-top: 0.15rem;
+}
+
+.palette-inline-second-box select {
+  flex: 1;
+  min-width: 0;
+  padding: 0.25rem 0.45rem;
+  font-size: 0.75rem;
+}
+
+.palette-hours.over {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+/* Resumen en vivo de horas por profesor en barra lateral del calendario */
+.live-teacher-hours-list {
+  padding: 0.3rem 0.85rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  max-height: 265px;
+  overflow-y: auto;
+}
+
+.live-teacher-hour-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.34rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-alt);
+  cursor: pointer;
+  transition: all 0.12s ease;
+  font-size: 0.76rem;
+}
+
+.live-teacher-hour-row:hover {
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+
+.live-teacher-hour-left {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  min-width: 0;
+}
+
+.live-teacher-hour-name {
+  font-weight: 700;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-teacher-hour-pill {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.live-teacher-hour-pill.active-hrs {
+  background: #dcfce7;
+  color: #166534;
+}
+
+/* Caja de asignación libre directa dentro del modal de celda */
+.direct-assign-box {
+  background: #f0f9ff;
+  border: 1.5px solid #93c5fd;
+  border-radius: 9px;
+  padding: 0.75rem 0.85rem;
+  margin-bottom: 0.7rem;
+}
+
+.direct-assign-title {
+  font-size: 0.81rem;
+  font-weight: 800;
+  color: #1e3a8a;
+  margin-bottom: 0.5rem;
+}
+
+.direct-assign-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem;
+  align-items: end;
+}
+
+.direct-dual-hint {
+  margin-top: 0.45rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #1e40af;
+  background: #dbeafe;
+  padding: 0.3rem 0.55rem;
+  border-radius: 6px;
+}
+
+.modal-quick-divider {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin: 0.25rem 0 0.35rem;
+}
+
+/* Barra de asignación directa en Horario por Profesor */
+.teacher-direct-paint-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding-top: 0.35rem;
+  margin-top: 0.2rem;
+  border-top: 1px dashed #cbd5e1;
+}
+
+.teacher-direct-paint-bar label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #1e3a8a;
+}
+
+/* Ajuste grilla Plan de Estudio cuando el 2º profesor está visible */
+.req-form-grid.has-second-teacher {
+  grid-template-columns: 1.15fr 0.55fr 1.1fr 1.1fr 0.55fr 0.85fr auto;
+}
+
+@media (max-width: 1180px) {
+  .req-form-grid.has-second-teacher {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .direct-assign-grid {
+    grid-template-columns: 1fr;
+  }
+  .direct-assign-grid .btn {
+    width: 100%;
+  }
+}
+
+/* Constructor de pincel directo Ramo + Profesor en Horario por Curso */
+.brush-builder-box {
+  margin: 0.65rem 0.85rem 0.45rem;
+  padding: 0.7rem 0.75rem;
+  background: #f0f9ff;
+  border: 1.5px solid #93c5fd;
+  border-radius: 9px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.brush-builder-box select.form-control {
+  text-overflow: ellipsis;
+}
+
+.brush-add-coteacher-btn {
+  background: transparent;
+  border: 1px dashed #93c5fd;
+  color: #0f766e;
+  border-radius: 6px;
+  padding: 0.26rem 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  transition: all 0.12s ease;
+}
+
+.brush-add-coteacher-btn:hover {
+  background: #e0f2fe;
+  border-color: #0f766e;
+}
+
+.brush-step-label {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #1e3a8a;
+  margin-bottom: 0.35rem;
+}
+
+.brush-subject-chips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.28rem;
+}
+
+.brush-chip-btn {
+  padding: 0.32rem 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all 0.12s ease;
+}
+
+.brush-chip-btn:hover {
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+
+.brush-chip-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(37, 99, 235, 0.28);
+}
+
+.brush-custom-row {
+  display: flex;
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+}
+
+.brush-status-btn {
+  margin-top: 0.55rem;
+  width: 100%;
+  padding: 0.48rem 0.6rem;
+  border-radius: 7px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  line-height: 1.3;
+  transition: all 0.14s ease;
+}
+
+.brush-status-btn.is-painting {
+  background: var(--primary);
+  border-color: var(--primary-hover);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+}
+
+.built-plan-mini-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.35rem 0.85rem 0.15rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #334155;
+}
+
+.built-plan-mini-header small {
+  font-weight: 700;
+  color: #64748b;
+}
+
+.manual-plan-details {
+  border-bottom: 1px solid var(--border);
+  background: #f8fafc;
+}
+
+.manual-plan-details summary {
+  padding: 0.65rem 1.15rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #475569;
+  cursor: pointer;
+  user-select: none;
+}
+
+.manual-plan-details summary:hover {
+  color: var(--primary);
+}
+
+/* Jefatura, Asistente de Aula (A:), Co-docente SEP y Avisos Carga 2027 */
+.course-staff-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.staff-mini-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  background: #eff6ff;
+  color: #1e3a8a;
+  border: 1px solid #bfdbfe;
+}
+
+.staff-mini-pill.asst {
+  background: #f0fdfa;
+  color: #0f766e;
+  border-color: #99f6e4;
+}
+
+.staff-mini-pill.muted {
+  background: #f8fafc;
+  color: #64748b;
+  border-color: #e2e8f0;
+}
+
+.block-coteacher {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #0f766e;
+  margin-top: 1px;
+  line-height: 1.2;
+}
+
+.palette-hours.pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.carga-notice-banner {
+  margin: 0.65rem 1rem 0;
+  padding: 0.65rem 0.9rem;
+  border-radius: 8px;
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  color: #1e3a8a;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.carga-banner-flex {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.carga-banner-flex.warn {
+  color: #92400e;
+}
+
+.carga-notice-banner:has(.carga-banner-flex.warn) {
+  background: #fffbeb;
+  border-color: #fcd34d;
 }
 
 @media print {

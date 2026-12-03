@@ -54,6 +54,7 @@ function initEventListeners() {
   if (btnClearActiveSel) {
     btnClearActiveSel.addEventListener('click', () => {
       ui.selectedPaletteReqId = null;
+      ui.selectedPaletteTeacherId = null;
       ui.swapSourceSlot = null;
       renderSchedulerTab();
     });
@@ -87,8 +88,17 @@ function initEventListeners() {
     });
   };
   setupMobileCollapse('btnTogglePaletteMobile', 'sidebarPaletteCard', '▸ Mostrar', '▾ Ocultar');
+  setupMobileCollapse('btnToggleSidebarHoursMobile', 'sidebarTeacherHoursCard', '▸ Mostrar', '▾ Ocultar');
   setupMobileCollapse('btnToggleTeacherFormMobile', 'teacherFormCard', '+ Mostrar Formulario', '▾ Ocultar');
   setupMobileCollapse('btnTogglePeriodFormMobile', 'periodFormCard', '+ Mostrar Formulario', '▾ Ocultar');
+
+  const btnGoWorkloadSidebar = document.getElementById('btnGoToWorkloadFromSidebar');
+  if (btnGoWorkloadSidebar) {
+    btnGoWorkloadSidebar.addEventListener('click', () => {
+      switchTab('tab-profesores');
+      renderAll();
+    });
+  }
 
   // Botones Deshacer y Rehacer
   document.getElementById('btnUndo').addEventListener('click', performUndo);
@@ -182,7 +192,7 @@ function initEventListeners() {
         if (!proceed) return;
       }
 
-      const allowedModes = ['clone_structure', 'clone_all', 'blank_base'];
+      const allowedModes = ['clone_structure', 'clone_all', 'official_2027', 'blank_base'];
       const rawMode = selectNewYearMode ? selectNewYearMode.value : 'clone_structure';
       const mode = allowedModes.includes(rawMode) ? rawMode : 'clone_structure';
       let nextState;
@@ -197,8 +207,13 @@ function initEventListeners() {
           assignments: {},
           teacherUnavailable: JSON.parse(JSON.stringify(state.teacherUnavailable || {}))
         };
+      } else if (mode === 'official_2027' && typeof getInstitutional2027Data === 'function') {
+        nextState = getInstitutional2027Data(true);
       } else {
-        nextState = getInstitutionalBaseData(false);
+        nextState =
+          typeof getDefaultDataForYear === 'function'
+            ? getDefaultDataForYear(targetYear, false)
+            : getInstitutionalBaseData(false);
       }
 
       nextState.updatedAt = Date.now();
@@ -247,6 +262,7 @@ function initEventListeners() {
       }
     }
     ui.selectedPaletteReqId = null;
+    ui.selectedPaletteTeacherId = null;
     ui.selectedTeacherViewReqId = null;
     loadState(selectedYear);
     renderAll();
@@ -256,6 +272,8 @@ function initEventListeners() {
   document.getElementById('selectActiveCourse').addEventListener('change', (e) => {
     ui.activeCourseId = e.target.value;
     ui.selectedPaletteReqId = null;
+    ui.selectedPaletteTeacherId = null;
+    ui.paletteSecondTeacherOpenReqId = null;
     renderSchedulerTab();
   });
 
@@ -265,8 +283,105 @@ function initEventListeners() {
     renderAll();
   });
 
+  const btnJumpFromPlan = document.getElementById('btnJumpToScheduleFromPlan');
+  if (btnJumpFromPlan) {
+    btnJumpFromPlan.addEventListener('click', () => {
+      if (ui.selectedPlanCourseId) ui.activeCourseId = ui.selectedPlanCourseId;
+      switchTab('tab-calendario');
+      renderAll();
+    });
+  }
+
+  // Controles del Pincel Directo Ramo + Profesor (+ Apoyo SEP) en Horario por Curso
+  const brushTeacherSel = document.getElementById('brushTeacherSelect');
+  if (brushTeacherSel) {
+    brushTeacherSel.addEventListener('change', (e) => {
+      ui.brushTeacherId = e.target.value;
+      if (ui.brushCoTeacherId === ui.brushTeacherId) {
+        ui.brushCoTeacherId = '';
+      }
+      ui.selectedPaletteReqId = 'BRUSH';
+      ui.selectedPaletteTeacherId = null;
+      ui.swapSourceSlot = null;
+      renderSchedulerTab();
+    });
+  }
+
+  const brushCoTeacherSel = document.getElementById('brushCoTeacherSelect');
+  if (brushCoTeacherSel) {
+    brushCoTeacherSel.addEventListener('change', (e) => {
+      ui.brushCoTeacherId = e.target.value || '';
+      ui.selectedPaletteReqId = 'BRUSH';
+      ui.selectedPaletteTeacherId = null;
+      ui.swapSourceSlot = null;
+      renderSchedulerTab();
+    });
+  }
+
+  const btnShowBrushCo = document.getElementById('btnShowBrushCoTeacher');
+  if (btnShowBrushCo) {
+    btnShowBrushCo.addEventListener('click', () => {
+      ui.brushShowCoTeacher = true;
+      renderSchedulerTab();
+      document.getElementById('brushCoTeacherSelect')?.focus();
+    });
+  }
+
+  const btnHideBrushCo = document.getElementById('btnHideBrushCoTeacher');
+  if (btnHideBrushCo) {
+    btnHideBrushCo.addEventListener('click', () => {
+      ui.brushCoTeacherId = '';
+      ui.brushShowCoTeacher = false;
+      renderSchedulerTab();
+    });
+  }
+
+  const brushCustomSubj = document.getElementById('brushCustomSubjectInput');
+  if (brushCustomSubj) {
+    brushCustomSubj.addEventListener('input', (e) => {
+      ui.brushCustomSubject = e.target.value;
+      ui.selectedPaletteReqId = 'BRUSH';
+      renderCourseCalendarGrid();
+    });
+  }
+
+  const brushCustomCode = document.getElementById('brushCustomCodeInput');
+  if (brushCustomCode) {
+    brushCustomCode.addEventListener('input', (e) => {
+      ui.brushCustomShortCode = e.target.value;
+      ui.selectedPaletteReqId = 'BRUSH';
+    });
+  }
+
+  const btnBrushStatus = document.getElementById('btnBrushToggleStatus');
+  if (btnBrushStatus) {
+    btnBrushStatus.addEventListener('click', () => {
+      ui.selectedPaletteReqId = ui.selectedPaletteReqId === 'BRUSH' ? null : 'BRUSH';
+      ui.selectedPaletteTeacherId = null;
+      ui.swapSourceSlot = null;
+      renderSchedulerTab();
+    });
+    btnBrushStatus.addEventListener('dragstart', (e) => {
+      const payload = getActiveBrushPayload();
+      if (!payload) return;
+      ui.selectedPaletteReqId = 'BRUSH';
+      e.dataTransfer.setData(
+        'text/plain',
+        JSON.stringify({
+          type: 'PALETTE_BRUSH',
+          subject: payload.subject,
+          shortCode: payload.shortCode,
+          teacherId: payload.teacherId,
+          coTeacherId: payload.coTeacherId || null
+        })
+      );
+      setTimeout(() => renderCourseCalendarGrid(), 10);
+    });
+  }
+
   document.getElementById('btnSelectEraser').addEventListener('click', () => {
     ui.selectedPaletteReqId = ui.selectedPaletteReqId === 'ERASER' ? null : 'ERASER';
+    ui.selectedPaletteTeacherId = null;
     ui.swapSourceSlot = null;
     renderSchedulerTab();
   });
@@ -275,6 +390,7 @@ function initEventListeners() {
   if (btnSelectSwapMode) {
     btnSelectSwapMode.addEventListener('click', () => {
       ui.selectedPaletteReqId = ui.selectedPaletteReqId === 'SWAP' ? null : 'SWAP';
+      ui.selectedPaletteTeacherId = null;
       ui.swapSourceSlot = null;
       renderSchedulerTab();
     });
@@ -299,18 +415,20 @@ function initEventListeners() {
         delete state.assignments[k];
       }
     }
+    syncRequirementsFromAssignments(ui.activeCourseId);
     saveState();
     renderAll();
-    showToast('Horario del curso vaciado.', 'info');
+    showToast('Horario y Plan generado del curso vaciados.', 'info');
   });
 
   document.getElementById('btnClearAllSchedules').addEventListener('click', () => {
-    if (!confirm(`¿Vaciar los horarios de TODOS los cursos (1º a 8º) del año ${currentSchoolYear} para armarlos desde cero? (Se mantendrán los profesores y planes de estudio).`)) return;
+    if (!confirm(`¿Vaciar los horarios de TODOS los cursos (1º a 8º) del año ${currentSchoolYear} para armarlos desde cero? (Se mantendrá toda la nómina de profesores).`)) return;
     pushUndoSnapshot();
     state.assignments = {};
+    syncRequirementsFromAssignments();
     saveState();
     renderAll();
-    showToast(`Horarios ${currentSchoolYear} vaciados. Puedes asignar manual o automáticamente.`, 'info');
+    showToast(`Horarios ${currentSchoolYear} en blanco (0/38). Asigna en el calendario para ir armando cada Plan de Estudio.`, 'info');
   });
 
   // Controles del Panorama General
@@ -494,6 +612,14 @@ function initEventListeners() {
     showToast(`Curso "${name}" creado.`, 'success');
   });
 
+  ['reqSubjectInput', 'reqShortCodeInput'].forEach((fieldId) => {
+    const el = document.getElementById(fieldId);
+    if (el) {
+      el.addEventListener('input', syncSecondTeacherFieldVisibility);
+      el.addEventListener('change', syncSecondTeacherFieldVisibility);
+    }
+  });
+
   document.getElementById('requirementForm').addEventListener('submit', (e) => {
     e.preventDefault();
     if (!ui.selectedPlanCourseId) {
@@ -502,12 +628,16 @@ function initEventListeners() {
     }
     const reqId = document.getElementById('reqIdInput').value;
     const roomInput = document.getElementById('reqRoomInput');
+    const secondTeacherEl = document.getElementById('reqSecondTeacherSelect');
+    const coTeacherEl = document.getElementById('reqCoTeacherSelect');
 
     const validation = validateRequirementPayload(
       {
         subject: document.getElementById('reqSubjectInput').value,
         shortCode: document.getElementById('reqShortCodeInput').value,
         teacherId: document.getElementById('reqTeacherSelect').value,
+        secondTeacherId: secondTeacherEl && !secondTeacherEl.disabled ? secondTeacherEl.value : '',
+        coTeacherId: coTeacherEl ? coTeacherEl.value : '',
         hoursPerWeek: document.getElementById('reqHoursInput').value,
         room: roomInput ? roomInput.value : ''
       },
@@ -522,9 +652,9 @@ function initEventListeners() {
       return;
     }
 
-    const { subject, shortCode, teacherId, hoursPerWeek, room } = validation.data;
+    const { subject, shortCode, teacherId, secondTeacherId, coTeacherId, hoursPerWeek, room } = validation.data;
 
-    // Si cambia el docente de una asignatura ya asignada en horario, verificar si se producen topones
+    // Si cambia el 1º docente encargado de bloques ya asignados, verificar si se producen topones
     if (reqId) {
       const prevReq = state.requirements.find((r) => r.id === reqId);
       if (prevReq && prevReq.teacherId !== teacherId) {
@@ -532,14 +662,14 @@ function initEventListeners() {
         let unavailableCount = 0;
         for (const k in state.assignments) {
           const a = state.assignments[k];
-          if (a.reqId !== reqId) continue;
+          if (a.reqId !== reqId || a.teacherId !== prevReq.teacherId) continue;
           if (findTeacherConflict(teacherId, a.dayIndex, a.periodId, a.courseId)) clashCount++;
           if (isTeacherUnavailable(teacherId, a.dayIndex, a.periodId)) unavailableCount++;
         }
         if (clashCount > 0 || unavailableCount > 0) {
           const newT = state.teachers.find((t) => t.id === teacherId);
           const proceed = confirm(
-            `⚠️ Al cambiar el profesor a ${newT ? newT.name : 'este docente'} se generarán:\n` +
+            `⚠️ Al cambiar el 1º profesor a ${newT ? newT.name : 'este docente'} se generarán:\n` +
               (clashCount > 0 ? `• ${clashCount} topón(es) de horario con otro curso.\n` : '') +
               (unavailableCount > 0 ? `• ${unavailableCount} bloque(s) en horario marcado como No Disponible.\n` : '') +
               `\n¿Deseas realizar el cambio de todas formas para corregirlo luego en el calendario?`
@@ -554,20 +684,38 @@ function initEventListeners() {
     if (reqId) {
       const idx = state.requirements.findIndex((r) => r.id === reqId);
       if (idx !== -1) {
+        const prevReq = state.requirements[idx];
+        const oldT1 = prevReq.teacherId;
+        const oldT2 = prevReq.secondTeacherId || null;
+
         state.requirements[idx] = {
-          ...state.requirements[idx],
+          ...prevReq,
           subject,
           shortCode,
           teacherId,
+          secondTeacherId: secondTeacherId || null,
+          coTeacherId: coTeacherId || null,
           hoursPerWeek,
-          room
+          room,
+          isManualPlan: true
         };
+
         for (const k in state.assignments) {
-          if (state.assignments[k].reqId === reqId) {
-            state.assignments[k].subject = subject;
-            state.assignments[k].shortCode = shortCode;
-            state.assignments[k].teacherId = teacherId;
-            state.assignments[k].room = room;
+          const a = state.assignments[k];
+          if (a.reqId !== reqId) continue;
+          a.subject = subject;
+          a.shortCode = shortCode;
+          a.room = room;
+          a.coTeacherId = coTeacherId || null;
+
+          if (oldT1 !== teacherId && a.teacherId === oldT1) {
+            a.teacherId = teacherId;
+          } else if (oldT2 && oldT2 !== secondTeacherId && a.teacherId === oldT2) {
+            if (secondTeacherId) {
+              a.teacherId = secondTeacherId;
+            } else if (!findTeacherConflict(teacherId, a.dayIndex, a.periodId, a.courseId) && !isTeacherUnavailable(teacherId, a.dayIndex, a.periodId)) {
+              a.teacherId = teacherId;
+            }
           }
         }
         showToast('Asignatura del curso actualizada.', 'success');
@@ -579,8 +727,11 @@ function initEventListeners() {
         subject,
         shortCode,
         teacherId,
+        secondTeacherId: secondTeacherId || null,
+        coTeacherId: coTeacherId || null,
         hoursPerWeek,
-        room
+        room,
+        isManualPlan: true
       });
       showToast('Asignatura agregada al plan del curso.', 'success');
     }
@@ -610,6 +761,7 @@ function initEventListeners() {
       }
       const newName = nameValidation.value;
       const headTeacherId = document.getElementById('editCourseHeadTeacherSelect')?.value || '';
+      const assistantName = String(document.getElementById('editCourseAssistantInput')?.value || '').trim().slice(0, 50);
       if (headTeacherId && !state.teachers.some((t) => t.id === headTeacherId)) {
         showToast('El profesor jefe seleccionado no es válido.', 'error');
         return;
@@ -618,9 +770,10 @@ function initEventListeners() {
       course.name = newName;
       course.short = newName.slice(0, 3);
       course.headTeacherId = headTeacherId || null;
+      course.assistantName = assistantName;
       saveState();
       renderAll();
-      showToast(`🏫 Curso "${newName}" actualizado (incluye Profesor Jefe para PDF).`, 'success');
+      showToast(`🏫 Curso "${newName}" actualizado (incluye Profesor Jefe y Asistente para vistas y PDF).`, 'success');
     });
   }
 
@@ -651,14 +804,19 @@ function initEventListeners() {
       }
       pushUndoSnapshot();
       sourceReqs.forEach((sr) => {
+        const allowSecondInTarget = canCourseSubjectHaveTwoTeachers(targetCourse || ui.selectedPlanCourseId, sr.subject, sr.shortCode);
         state.requirements.push({
           id: uid('req'),
           courseId: ui.selectedPlanCourseId,
           subject: sr.subject,
           shortCode: sr.shortCode,
           teacherId: sr.teacherId,
+          secondTeacherId: allowSecondInTarget && sr.secondTeacherId ? sr.secondTeacherId : null,
+          coTeacherId: sr.coTeacherId || null,
+          fixedDayIndex: sr.fixedDayIndex ?? null,
           hoursPerWeek: sr.hoursPerWeek,
-          room: sr.room || ''
+          room: sr.room || '',
+          isManualPlan: true
         });
       });
       saveState();
@@ -744,6 +902,42 @@ function initEventListeners() {
       if (e.target === cellAssignModal) closeQuickAssignModal();
     });
   }
+  const modalDirectSubjSel = document.getElementById('modalDirectSubjectSelect');
+  if (modalDirectSubjSel) {
+    modalDirectSubjSel.addEventListener('change', populateDirectModalTeachers);
+  }
+  const modalDirectTeacherSel = document.getElementById('modalDirectTeacherSelect');
+  if (modalDirectTeacherSel) {
+    modalDirectTeacherSel.addEventListener('change', () => {
+      const coSel = document.getElementById('modalDirectCoTeacherSelect');
+      if (coSel && coSel.value === modalDirectTeacherSel.value) {
+        coSel.value = '';
+      }
+    });
+  }
+  const btnModalDirectAssign = document.getElementById('btnModalDirectAssign');
+  if (btnModalDirectAssign) {
+    btnModalDirectAssign.addEventListener('click', () => {
+      if (!ui.modalTargetSlot) return;
+      const subjVal = document.getElementById('modalDirectSubjectSelect')?.value || '';
+      const teacherVal = document.getElementById('modalDirectTeacherSelect')?.value || '';
+      const coTeacherVal = document.getElementById('modalDirectCoTeacherSelect')?.value || '';
+      if (
+        assignDirectCourseSubjectTeacher(
+          ui.modalTargetSlot.courseId,
+          ui.modalTargetSlot.dayIndex,
+          ui.modalTargetSlot.periodId,
+          subjVal,
+          teacherVal,
+          '',
+          coTeacherVal || null
+        )
+      ) {
+        closeQuickAssignModal();
+        renderAll();
+      }
+    });
+  }
   document.getElementById('btnModalClearCell').addEventListener('click', () => {
     if (ui.modalTargetSlot) {
       removeSlotAssignment(
@@ -755,6 +949,42 @@ function initEventListeners() {
       renderAll();
     }
   });
+
+  // Modal para ubicar clase directamente desde el Horario por Profesor
+  const teacherSlotModal = document.getElementById('teacherSlotAssignModal');
+  const btnCloseTSModal = document.getElementById('btnCloseTeacherSlotModal');
+  const btnCancelTSModal = document.getElementById('btnCancelTeacherSlotModal');
+  const tsCourseSel = document.getElementById('teacherSlotCourseSelect');
+  const btnConfirmTSAssign = document.getElementById('btnConfirmTeacherSlotAssign');
+  if (btnCloseTSModal) btnCloseTSModal.addEventListener('click', closeTeacherSlotAssignModal);
+  if (btnCancelTSModal) btnCancelTSModal.addEventListener('click', closeTeacherSlotAssignModal);
+  if (teacherSlotModal) {
+    teacherSlotModal.addEventListener('click', (e) => {
+      if (e.target === teacherSlotModal) closeTeacherSlotAssignModal();
+    });
+  }
+  if (tsCourseSel) {
+    tsCourseSel.addEventListener('change', populateTeacherSlotModalSubjects);
+  }
+  if (btnConfirmTSAssign) {
+    btnConfirmTSAssign.addEventListener('click', () => {
+      if (!ui.teacherViewModalSlot) return;
+      const cVal = document.getElementById('teacherSlotCourseSelect')?.value || '';
+      const sVal = document.getElementById('teacherSlotSubjectSelect')?.value || '';
+      if (
+        assignDirectCourseSubjectTeacher(
+          cVal,
+          ui.teacherViewModalSlot.dayIndex,
+          ui.teacherViewModalSlot.periodId,
+          sVal,
+          ui.teacherViewModalSlot.teacherId
+        )
+      ) {
+        closeTeacherSlotAssignModal();
+        renderAll();
+      }
+    });
+  }
 
   const teacherDetailModal = document.getElementById('teacherDetailModal');
   document.getElementById('btnCloseTeacherDetail').addEventListener('click', () => {
@@ -772,7 +1002,7 @@ function initEventListeners() {
   const btnLoadBase = document.getElementById('btnLoadBaseSchedule');
   if (btnLoadBase) {
     btnLoadBase.addEventListener('click', () => {
-      const msg = `¿Cargar la propuesta de Horario Base Institucional completo (38/38 bloques sin topones) en el año ${currentSchoolYear}?`;
+      const msg = `¿Cargar la propuesta de Horario Base Institucional 2026 completo (38/38 bloques sin topones) en el año ${currentSchoolYear}?`;
       if (!confirm(msg)) return;
       pushUndoSnapshot();
       state = getInstitutionalBaseData(true);
@@ -785,11 +1015,28 @@ function initEventListeners() {
     });
   }
 
+  const btnLoad2027 = document.getElementById('btnLoad2027OfficialData');
+  if (btnLoad2027) {
+    btnLoad2027.addEventListener('click', () => {
+      if (typeof applyOfficial2027Preset === 'function') {
+        const prefill = confirm(
+          '📅 Vas a cargar la Nómina, Jefaturas, Asistentes (A:) y Carga Horaria Oficial 2027.\n\n' +
+            '• Presiona ACEPTAR para cargarla y PRE-ARMAR el horario automáticamente sin topones (hasta 38 bloques).\n' +
+            '• Presiona CANCELAR si prefieres cargarla con el calendario en blanco (0/38) para armarlo manualmente.'
+        );
+        applyOfficial2027Preset(prefill);
+      }
+    });
+  }
+
   document.getElementById('btnResetYearData').addEventListener('click', () => {
-    const msg = `¿Reiniciar el tablero del año ${currentSchoolYear} en blanco (0/38 bloques) conservando los cursos (1º a 8º), asignaturas y profesores?`;
+    const msg = `¿Reiniciar el tablero del año ${currentSchoolYear} en blanco (0/38 bloques) conservando los cursos (1º a 8º), asignaturas y profesores correspondientes a ${currentSchoolYear}?`;
     if (!confirm(msg)) return;
     pushUndoSnapshot();
-    state = getInstitutionalBaseData(false);
+    state =
+      typeof getDefaultDataForYear === 'function'
+        ? getDefaultDataForYear(currentSchoolYear, false)
+        : getInstitutionalBaseData(false);
     saveState();
     renderAll();
     showToast(`🧹 Horario (${currentSchoolYear}) reiniciado en pantalla. Presiona "💾 Guardar Cambios" para confirmar en la Base de Datos.`, 'info');
@@ -821,6 +1068,7 @@ function initEventListeners() {
       performRedo();
     } else if (e.key === 'Escape') {
       closeQuickAssignModal();
+      closeTeacherSlotAssignModal();
       const tdModal = document.getElementById('teacherDetailModal');
       if (tdModal) tdModal.classList.add('hidden');
       const cModal = document.getElementById('cloudConfigModal');

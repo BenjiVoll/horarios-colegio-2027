@@ -4,21 +4,26 @@ Bienvenido(a) al **Sistema de Gestión de Horarios Escolares** de **Christian Co
 
 ---
 
-## 1. Cómo Asignar, Mover o Intercambiar Clases en un Curso
-En la primera pestaña **`🗓️ Horario por Curso (1º a 8º)`**:
+## 1. Asignación Directa en el Calendario y 2 Profesores en 1º a 4º Básico
+El sistema está diseñado para el flujo de trabajo de Dirección y UTP: **colocar primero a los profesores directamente en el calendario y revisar después cuántas horas tiene cada uno**, bloqueando únicamente topones reales de horario:
 
-1. **Seleccionar el Curso**: Toca o haz clic sobre los botones rápidos (`1º` a `8º`) en el panel de cursos.
-2. **Asignar una clase**:
-   - **Opción A (Con clic/toque)**: Selecciona una asignatura de la paleta (ej. *Matemática*) y luego toca el bloque libre del calendario donde deseas ubicarla.
-   - **Opción B (Arrastrar en PC)**: Arrastra la asignatura desde la lista izquierda y suéltala sobre el bloque del calendario.
-   - **Opción C (Clic directo en celda)**: Sin ninguna asignatura seleccionada, toca cualquier celda del calendario para abrir la ventana de asignación rápida.
-3. **Mover o intercambiar bloques (Enroque)**:
-   - **En PC**: Arrastra un bloque ya asignado y suéltalo encima de otro bloque.
-   - **En tablet y celular (2 toques)**: Activa el botón **`🔄 Mover / Intercambiar`**, toca el bloque asignado que deseas mover (quedará marcado en azul) y luego toca el bloque de destino. El sistema valida automáticamente que no existan topones.
-4. **Quitar una clase**:
-   - Presiona el botón **`✕`** en la esquina superior derecha del bloque, o activa **`🧹 Modo Borrador`** y toca los bloques que quieras liberar.
-5. **Deshacer un error (`↩️ Deshacer`)**:
-   - Presiona **`↩️ Deshacer`** en la barra superior (en móvil, dentro del botón **`☰ Más`**) para volver al estado anterior.
+1. **Asignación libre en cualquier vista (`🗓️ Horario por Curso`, `📊 Panorama General` o `👨‍🏫 Horario por Profesor`)**:
+   - **Clic directo en celda**: Toca cualquier bloque del calendario y elige libremente **Asignatura + Profesor disponible** (sin bloqueos por topes previos de horas).
+   - **Desde el Horario por Profesor**: Entra a **`👨‍🏫 Horario por Profesor`**, toca cualquier bloque libre y elige el **Curso + Asignatura**, o activa el selector rápido superior para pintar varios bloques seguidos.
+   - **Con la paleta lateral / arrastrar**: Selecciona o arrastra un ramo/profesor desde la columna izquierda hacia el calendario.
+2. **2 Profesores en Lenguaje y Matemática (1º a 4º Básico — en bloques separados)**:
+   - En los cursos de **1º a 4º Básico**, las asignaturas de **Lenguaje** y **Matemática** permiten asignar hasta **2 profesores distintos por curso**, repartiendo los bloques entre ambos.
+   - Puedes habilitar el **2º Profesor** directamente desde el botón **`+ Agregar 2º Profesor`** en la paleta del curso, eligiendo al docente directo al tocar una celda del calendario, o desde **`📚 Plan de Estudio`**.
+3. **Co-docencia / Apoyo SEP en Sala (mismo bloque) y Asistente de Aula (`A:`)**:
+   - En asignaturas con apoyo en sala (como **Educación Física: Francisco / DANI SEP**), puedes seleccionar un **Apoyo SEP en sala** tanto en el pincel lateral como al tocar una celda o en **`📚 Plan de Estudio`**. El sistema valida que ninguno de los dos tenga topón en esa hora y suma las horas a ambos docentes.
+   - Cada curso permite registrar su **Profesor(a) Jefe** y su **Asistente de Aula (`A:`)**, los cuales se muestran en el calendario, Panorama General, WhatsApp, CSV y en el encabezado oficial del **PDF**.
+4. **Revisión automática de horas por profesor y Carga 2027**:
+   - A medida que ubicas clases en el horario, el panel lateral **`📊 Horas por Profesor (En Vivo)`** y la pestaña **`📑 Docentes y Carga`** calculan en tiempo real cuántas horas pedagógicas y cronológicas acumula cada docente y en qué cursos/ramos está asignado.
+   - En el año **2027** (o desde **`📖 Ayuda y Opciones UTP` ➔ `📅 Cargar Nómina y Carga Oficial 2027`**), puedes cargar con 1 clic la nómina docente 2027, jefaturas, asistentes (`Mary`, `Karina`, `Jeny`), **Taller Electivo (Martes)** y **Taller Rotativo (Jueves)**, ya sea con el calendario en blanco (`0/38`) o pre-armado sin topones.
+5. **Mover, intercambiar o quitar bloques**:
+   - **En PC**: Arrastra un bloque asignado sobre otro para moverlo o hacer enroque.
+   - **En tablet y celular (2 toques)**: Activa **`🔄 Mover / Intercambiar`**, toca el bloque de origen y luego el bloque de destino.
+   - **Quitar o Deshacer**: Usa el botón **`✕`**, **`🧹 Modo Borrador`** o **`↩️ Deshacer`**.
 
 ---
 

@@ -200,6 +200,9 @@ async function pullStateFromCloud(year = currentSchoolYear, options = { force: f
         clientId: cloudData.clientId || ''
       };
       lastSyncedUpdatedAt = Number(state.updatedAt || 0);
+      if (typeof syncRequirementsFromAssignments === 'function') {
+        syncRequirementsFromAssignments();
+      }
       hasUnsavedChanges = false;
       updateAuditStatusUI();
       updateSaveButtonUI();
@@ -325,6 +328,9 @@ function loadState(year = null) {
           updatedBy: parsed.updatedBy || '',
           clientId: parsed.clientId || CLIENT_SESSION_ID
         };
+        if (typeof syncRequirementsFromAssignments === 'function') {
+          syncRequirementsFromAssignments();
+        }
         updateAuditStatusUI();
         if (isAuthenticated() && getActiveFirebaseUrl()) {
           pullStateFromCloud(currentSchoolYear, { force: true, silent: true, isInitial: true });
@@ -338,8 +344,10 @@ function loadState(year = null) {
     console.error('Error al cargar almacenamiento local:', err);
   }
 
-  // Por defecto inicia en blanco desde cero (0/38 bloques asignados), manteniendo cursos, asignaturas y profesores listos
-  state = getInstitutionalBaseData(false);
+  // Por defecto inicia con los datos correspondientes al año escolar activo
+  state = typeof getDefaultDataForYear === 'function'
+    ? getDefaultDataForYear(currentSchoolYear, false)
+    : getInstitutionalBaseData(false);
   state.updatedAt = Date.now();
   state.clientId = CLIENT_SESSION_ID;
   try {
@@ -388,10 +396,24 @@ function saveState(markUnsaved = true) {
    ========================================================================== */
 function exportToCSV() {
   const rows = [
-    ['Año Escolar', 'Curso', 'Día', 'Bloque', 'Horario', 'Sigla Ramo', 'Asignatura', 'Sigla Prof.', 'Profesor']
+    [
+      'Año Escolar',
+      'Curso',
+      'Profesor(a) Jefe',
+      'Asistente Aula (A:)',
+      'Día',
+      'Bloque',
+      'Horario',
+      'Sigla Ramo',
+      'Asignatura',
+      'Sigla Prof.',
+      'Profesor Titular',
+      'Co-Docente / Apoyo SEP'
+    ]
   ];
 
   state.courses.forEach((course) => {
+    const headT = course.headTeacherId ? state.teachers.find((t) => t.id === course.headTeacherId) : null;
     DAYS.forEach((day) => {
       state.periods.forEach((period) => {
         if (period.type === 'break') return;
@@ -399,16 +421,20 @@ function exportToCSV() {
 
         const a = state.assignments[slotKey(course.id, day.index, period.id)];
         const teacher = a ? state.teachers.find((t) => t.id === a.teacherId) : null;
+        const coTeacher = a && a.coTeacherId ? state.teachers.find((t) => t.id === a.coTeacherId) : null;
         rows.push([
           currentSchoolYear,
           course.name,
+          headT ? headT.name : '',
+          course.assistantName || '',
           day.name,
           period.label,
           `${period.start} - ${period.end}`,
           a ? a.shortCode || '' : 'LIBRE',
           a ? a.subject : 'LIBRE',
-          teacher ? teacher.initials : '',
-          teacher ? teacher.name : ''
+          teacher ? (coTeacher ? `${teacher.initials}/${coTeacher.initials}` : teacher.initials) : '',
+          teacher ? teacher.name : '',
+          coTeacher ? coTeacher.name : ''
         ]);
       });
     });

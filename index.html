@@ -178,7 +178,7 @@
       📑 Docentes y Carga (<span id="navCountProfesores">0</span>)
     </button>
     <button class="nav-tab" data-tab="tab-cursos">
-      📚 Plan de Estudio por Curso (<span id="navCountCursos">0</span>)
+      📚 Plan de Estudio (<span id="navCountCursos">0</span>)
     </button>
     <button class="nav-tab nav-tab-help" data-tab="tab-manual">
       📖 Ayuda y Opciones UTP
@@ -211,16 +211,17 @@
             <div class="card-body">
               <div class="course-quick-pills" id="courseQuickPills"></div>
               <select id="selectActiveCourse" class="form-control form-control-lg hidden" style="margin-top:0.5rem; width:100%;"></select>
+              <div id="courseStaffSummary" class="course-staff-summary"></div>
               <div id="courseProgressSummary" class="course-progress-box"></div>
             </div>
           </div>
 
           <div class="card sidebar-palette-card" id="sidebarPaletteCard">
             <div class="card-header-flex">
-              <h2>2. Asignaturas del Curso</h2>
+              <h2>2. Asignar en el Horario</h2>
               <div class="palette-header-actions">
-                <button class="btn btn-xs btn-link" id="btnGoToCoursePlan" title="Editar asignaturas y profesores de este curso">
-                  ⚙️ Editar Plan
+                <button class="btn btn-xs btn-link" id="btnGoToCoursePlan" title="Ver el Plan de Estudio armado automáticamente desde este horario">
+                  📚 Ver Plan
                 </button>
                 <button
                   type="button"
@@ -233,9 +234,41 @@
               </div>
             </div>
             <div class="collapsible-card-content" id="paletteCardContent">
-              <p class="helper-text">
-                Haz <strong>clic</strong> en una asignatura y luego en el calendario (o <strong>arrástrala</strong>). También puedes arrastrar un bloque ya asignado hacia otro para <strong>intercambiarlos</strong>.
-              </p>
+              <div class="brush-builder-box" id="courseBrushBuilder">
+                <div class="brush-step-label">A. Elige Asignatura:</div>
+                <div id="brushSubjectChips" class="brush-subject-chips"></div>
+                <div id="brushCustomSubjectRow" class="brush-custom-row hidden">
+                  <input type="text" id="brushCustomSubjectInput" class="form-control form-control-sm" placeholder="Nombre ramo (Ej: Taller Lectura)" />
+                  <input type="text" id="brushCustomCodeInput" class="form-control form-control-sm" placeholder="Sigla" maxlength="6" style="max-width:78px;" />
+                </div>
+
+                <div class="brush-step-label" style="margin-top:0.5rem;">B. Elige Profesor(a):</div>
+                <select id="brushTeacherSelect" class="form-control form-control-sm"></select>
+
+                <div id="brushCoTeacherToggleRow" style="margin-top:0.38rem;">
+                  <button type="button" id="btnShowBrushCoTeacher" class="brush-add-coteacher-btn">
+                    + 🤝 Agregar Apoyo SEP en sala (opcional)
+                  </button>
+                </div>
+                <div id="brushCoTeacherBox" class="hidden" style="margin-top:0.42rem;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem;">
+                    <span class="brush-step-label" style="margin-bottom:0;">C. Apoyo SEP en sala:</span>
+                    <button type="button" id="btnHideBrushCoTeacher" class="btn-link-inline" style="font-size:0.71rem;">Quitar</button>
+                  </div>
+                  <select id="brushCoTeacherSelect" class="form-control form-control-sm">
+                    <option value="">— Sin co-docente SEP en sala —</option>
+                  </select>
+                </div>
+
+                <div id="brushDualCycleNotice" class="direct-dual-hint hidden"></div>
+
+                <button type="button" id="btnBrushToggleStatus" class="brush-status-btn" draggable="true"></button>
+              </div>
+
+              <div class="built-plan-mini-header">
+                <span>📋 Plan armado en este curso:</span>
+                <small id="builtPlanMiniCount">0 ramos</small>
+              </div>
               <div id="courseSubjectsPalette" class="palette-list"></div>
 
               <div class="eraser-box">
@@ -254,6 +287,31 @@
                   </div>
                 </button>
               </div>
+            </div>
+          </div>
+
+          <div class="card sidebar-teacher-hours-card mobile-collapsible-card is-collapsed-mobile" id="sidebarTeacherHoursCard">
+            <div class="card-header-flex">
+              <h2>📊 Horas por Profesor (En Vivo)</h2>
+              <div class="palette-header-actions">
+                <button class="btn btn-xs btn-link" id="btnGoToWorkloadFromSidebar" type="button" title="Ver tabla completa de horas y proporción 65/35">
+                  📑 Detalle
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-xs btn-outline mobile-collapse-btn"
+                  id="btnToggleSidebarHoursMobile"
+                  aria-expanded="false"
+                >
+                  ▸ Mostrar
+                </button>
+              </div>
+            </div>
+            <div class="collapsible-card-content">
+              <p class="helper-text" style="padding-bottom:0.3rem;">
+                Revisa al instante cuántas horas lleva cada profesor a medida que los ubicas en el horario:
+              </p>
+              <div id="liveTeacherHoursList" class="live-teacher-hours-list"></div>
             </div>
           </div>
 
@@ -311,6 +369,9 @@
               <span id="mobileActiveSelectionText"></span>
               <button type="button" class="btn btn-xs btn-outline" id="btnClearActiveSelection">✕ Soltar</button>
             </div>
+
+            <!-- Aviso de Carga 2027 / Observaciones de Tope de Jornada (38 bloques) -->
+            <div id="yearCargaNoticeBanner" class="carga-notice-banner hidden no-print"></div>
 
             <!-- Aviso pedagógico no bloqueante (3+ bloques seguidos de la misma asignatura) -->
             <div id="coursePedagogicalAlert" class="pedagogical-alert-banner hidden no-print"></div>
@@ -446,8 +507,8 @@
       <div class="card">
         <div class="card-header-flex workload-toolbar">
           <div>
-            <h2>Carga Horaria Docente — Proporción Legal 65% Aula / 35% No Lectivo</h2>
-            <p class="helper-text">Visualiza de un vistazo el avance de horas en horario, horas SEP/Kº y el cumplimiento legal 65/35 de cada docente.</p>
+            <h2>Resumen de Horas Asignadas por Profesor y Carga 65/35</h2>
+            <p class="helper-text">Coloca primero a los profesores en el calendario y revisa aquí automáticamente cuántas horas lleva cada uno en cada curso y su proporción 65/35.</p>
           </div>
           <div class="workload-toolbar-actions no-print">
             <input type="search" id="searchTeacherInput" class="form-control form-control-sm" placeholder="🔍 Buscar profesor, sigla o especialidad..." />
@@ -460,8 +521,9 @@
         <!-- Filtros Rápidos -->
         <div class="workload-filter-bar no-print" id="workloadFilterBar">
           <button type="button" class="filter-chip active" data-filter="ALL">Todos</button>
+          <button type="button" class="filter-chip" data-filter="WITH_HOURS">🗓️ Con horas en horario</button>
+          <button type="button" class="filter-chip" data-filter="NO_HOURS">⚪ Sin bloques aún (0h)</button>
           <button type="button" class="filter-chip" data-filter="ALERT_65">⚠️ Sobre 65% Lectivo</button>
-          <button type="button" class="filter-chip" data-filter="PENDING">⏳ Con horas pendientes</button>
           <button type="button" class="filter-chip" data-filter="SEP">🎯 Con SEP / Kº-CRA</button>
         </div>
 
@@ -470,7 +532,7 @@
             <thead>
               <tr>
                 <th>Docente y Especialidad</th>
-                <th>Horario (1º-8º)</th>
+                <th>Horas en Horario y Cursos</th>
                 <th>Contrato</th>
                 <th style="min-width:210px;">Proporción 65% Aula / 35% No Lect.</th>
                 <th>Estado</th>
@@ -502,13 +564,18 @@
         <div class="card">
           <div class="card-header-flex">
             <div>
-              <h2 id="coursePlanTitle">Plan de Estudio del Curso</h2>
-              <p class="helper-text" id="coursePlanSubtitle">Asignaturas, sigla, profesor asignado y horas pedagógicas semanales requeridas (Total oficial: 38 hrs).</p>
+              <h2 id="coursePlanTitle">Plan de Estudio del Curso (Generado desde el Horario)</h2>
+              <p class="helper-text" id="coursePlanSubtitle">Este resumen se construye automáticamente con las asignaturas, profesores y bloques que asignas en <strong>🗓️ Horario por Curso</strong>.</p>
             </div>
-            <div id="coursePlanBadge" class="badge-pill">0 / 38 hrs</div>
+            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+              <div id="coursePlanBadge" class="badge-pill">0 / 38 hrs</div>
+              <button type="button" class="btn btn-primary btn-xs no-print" id="btnJumpToScheduleFromPlan">
+                🗓️ Ir a Horario de este Curso
+              </button>
+            </div>
           </div>
 
-          <!-- Edición de Curso, Profesor Jefe y Copia Rápida de Plan -->
+          <!-- Edición de Curso y Profesor Jefe -->
           <div class="course-meta-bar no-print" id="courseMetaBar">
             <div class="course-meta-group">
               <label for="editCourseNameInput">Nombre del Curso</label>
@@ -519,6 +586,10 @@
               <select id="editCourseHeadTeacherSelect" class="form-control form-control-sm">
                 <option value="">Sin profesor jefe asignado</option>
               </select>
+            </div>
+            <div class="course-meta-group">
+              <label for="editCourseAssistantInput">Asistente de Aula (A:)</label>
+              <input type="text" id="editCourseAssistantInput" class="form-control form-control-sm" placeholder="Ej: Mary, Karina, Jeny" maxlength="50" />
             </div>
             <div class="course-meta-actions">
               <button type="button" class="btn btn-outline btn-sm" id="btnSaveCourseMeta">💾 Guardar Curso</button>
@@ -531,44 +602,59 @@
             </div>
           </div>
 
-          <form id="requirementForm" class="card-body requirement-form no-print">
-            <input type="hidden" id="reqIdInput" />
-            <div class="req-form-grid">
-              <div class="form-group">
-                <label for="reqSubjectInput">Asignatura *</label>
-                <input type="text" id="reqSubjectInput" class="form-control" placeholder="Ej: MATEMÁTICA" list="subjectsSuggestions" required />
-                <datalist id="subjectsSuggestions"></datalist>
+          <details class="manual-plan-details no-print" id="manualRequirementDetails">
+            <summary>⚙️ Opcional: Ajustar sala/espacio o pre-cargar asignatura manualmente (no requerido)</summary>
+            <form id="requirementForm" class="card-body requirement-form">
+              <input type="hidden" id="reqIdInput" />
+              <div class="req-form-grid">
+                <div class="form-group">
+                  <label for="reqSubjectInput">Asignatura *</label>
+                  <input type="text" id="reqSubjectInput" class="form-control" placeholder="Ej: MATEMÁTICA" list="subjectsSuggestions" required />
+                  <datalist id="subjectsSuggestions"></datalist>
+                </div>
+                <div class="form-group">
+                  <label for="reqShortCodeInput">Sigla Ramo *</label>
+                  <input type="text" id="reqShortCodeInput" class="form-control" placeholder="Ej: MAT, LENG" maxlength="6" required />
+                </div>
+                <div class="form-group">
+                  <label for="reqTeacherSelect">1º Profesor Encargado *</label>
+                  <select id="reqTeacherSelect" class="form-control" required></select>
+                </div>
+                <div class="form-group hidden" id="reqSecondTeacherGroup">
+                  <label for="reqSecondTeacherSelect" id="reqSecondTeacherLabel">2º Profesor (1º a 4º Leng/Mat)</label>
+                  <select id="reqSecondTeacherSelect" class="form-control">
+                    <option value="">— Sin 2º profesor —</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="reqCoTeacherSelect">Apoyo SEP en Sala (Opcional)</label>
+                  <select id="reqCoTeacherSelect" class="form-control">
+                    <option value="">— Sin co-docente SEP —</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="reqHoursInput">Hrs Semanales *</label>
+                  <input type="number" id="reqHoursInput" class="form-control" min="1" max="20" value="4" required />
+                </div>
+                <div class="form-group">
+                  <label for="reqRoomInput">Sala / Espacio (Opcional)</label>
+                  <input type="text" id="reqRoomInput" class="form-control" placeholder="Ej: Gimnasio, CRA" list="roomsSuggestions" />
+                  <datalist id="roomsSuggestions">
+                    <option value="Gimnasio"></option>
+                    <option value="Lab. Ciencias"></option>
+                    <option value="Sala Computación"></option>
+                    <option value="Biblioteca CRA"></option>
+                    <option value="Sala de Música"></option>
+                    <option value="Sala de Artes"></option>
+                  </datalist>
+                </div>
+                <div class="form-group req-form-btn">
+                  <button type="submit" class="btn btn-primary" id="btnSaveRequirement">+ Guardar</button>
+                  <button type="button" class="btn btn-outline hidden" id="btnCancelReqEdit">Cancelar</button>
+                </div>
               </div>
-              <div class="form-group">
-                <label for="reqShortCodeInput">Sigla Ramo *</label>
-                <input type="text" id="reqShortCodeInput" class="form-control" placeholder="Ej: MAT, LENG" maxlength="6" required />
-              </div>
-              <div class="form-group">
-                <label for="reqTeacherSelect">Profesor Encargado *</label>
-                <select id="reqTeacherSelect" class="form-control" required></select>
-              </div>
-              <div class="form-group">
-                <label for="reqHoursInput">Hrs Semanales *</label>
-                <input type="number" id="reqHoursInput" class="form-control" min="1" max="20" value="4" required />
-              </div>
-              <div class="form-group">
-                <label for="reqRoomInput">Sala / Espacio (Opcional)</label>
-                <input type="text" id="reqRoomInput" class="form-control" placeholder="Ej: Gimnasio, CRA" list="roomsSuggestions" />
-                <datalist id="roomsSuggestions">
-                  <option value="Gimnasio"></option>
-                  <option value="Lab. Ciencias"></option>
-                  <option value="Sala Computación"></option>
-                  <option value="Biblioteca CRA"></option>
-                  <option value="Sala de Música"></option>
-                  <option value="Sala de Artes"></option>
-                </datalist>
-              </div>
-              <div class="form-group req-form-btn">
-                <button type="submit" class="btn btn-primary" id="btnSaveRequirement">+ Guardar</button>
-                <button type="button" class="btn btn-outline hidden" id="btnCancelReqEdit">Cancelar</button>
-              </div>
-            </div>
-          </form>
+            </form>
+          </details>
 
           <div class="table-responsive">
             <table class="data-table">
@@ -576,10 +662,10 @@
                 <tr>
                   <th>Sigla</th>
                   <th>Asignatura</th>
-                  <th>Profesor Encargado</th>
-                  <th>Hrs Plan de Estudio</th>
-                  <th>Hrs en Calendario</th>
-                  <th>Estado</th>
+                  <th>Profesor(es) en Horario</th>
+                  <th>Horas en Horario</th>
+                  <th>Equiv. Cronológico</th>
+                  <th>Origen</th>
                   <th class="no-print">Acciones</th>
                 </tr>
               </thead>
@@ -681,26 +767,25 @@
             <!-- Paso 1 -->
             <div class="manual-section">
               <div class="manual-badge">1</div>
-              <h3>Cómo Asignar o Modificar Clases en un Curso</h3>
-              <p>Dirígete a la primera pestaña <strong>🗓️ Horario por Curso (1º a 8º)</strong>:</p>
+              <h3>Asignación Directa en Calendario y 2 Profesores (1º a 4º)</h3>
+              <p>Dirígete a <strong>🗓️ Horario por Curso (1º a 8º)</strong> o <strong>👨‍🏫 Horario por Profesor</strong>:</p>
               <ol>
-                <li><strong>Elige el curso:</strong> Haz clic en los botones rápidos (<code>1º</code> a <code>8º</code>) arriba a la izquierda.</li>
-                <li><strong>Selecciona la asignatura:</strong> Haz clic sobre cualquier ramo de la lista izquierda (ej. <em>Matemática</em>) y luego haz clic en el bloque deseado del calendario, o simplemente <strong>arrástralo</strong> hacia el calendario.</li>
-                <li><strong>Intercambiar dos bloques (Enroque):</strong> Si deseas cambiar una clase de hora dentro del mismo curso, <strong>arrastra un bloque ya asignado sobre otro bloque del calendario</strong> y el sistema los intercambiará automáticamente si no hay topón.</li>
-                <li><strong>Borrar un bloque:</strong> Pasa el mouse sobre la celda y presiona la <code>✕</code> en la esquina superior derecha, o activa el botón <strong>🧹 Modo Borrador</strong>.</li>
-                <li><strong>Deshacer un error:</strong> Si borraste o moviste algo por accidente, presiona el botón superior <strong>↩️ Deshacer</strong>.</li>
+                <li><strong>Asignación libre directo en el calendario:</strong> Toca cualquier celda del horario (sin necesidad de preconfigurar topes de horas) y elige directamente la <strong>Asignatura + Profesor disponible</strong>.</li>
+                <li><strong>2 Profesores en Lenguaje y Matemática (1º a 4º Básico):</strong> En los cursos de <code>1º</code> a <code>4º</code>, presiona <strong><code>+ Asignar 2º Profesor</code></strong> en Lenguaje o Matemática en el panel izquierdo (o elige al 2º docente directo en la celda) para repartir sus bloques separados.</li>
+                <li><strong>Revisión de horas en vivo:</strong> Observa el cuadro lateral <strong>📊 Horas por Profesor (En Vivo)</strong> o entra a <strong>📑 Docentes y Carga</strong> para revisar automáticamente cuántas horas lleva cada profesor.</li>
+                <li><strong>Intercambiar o borrar bloques:</strong> Arrastra un bloque sobre otro (o usa <strong>🔄 Mover / Intercambiar</strong>) para hacer enroques sin topones, y usa <code>✕</code> o <strong>🧹 Modo Borrador</strong> para liberar celdas.</li>
               </ol>
             </div>
 
             <!-- Paso 2 -->
             <div class="manual-section">
               <div class="manual-badge">2</div>
-              <h3>Cómo Funciona la Prevención de Topones y Límite de Horas</h3>
-              <p>El sistema protege automáticamente la planificación para que ningún profesor sea asignado a dos cursos a la misma hora:</p>
+              <h3>Prevención de Topones y Conteo Automático de Horas</h3>
+              <p>El sistema impide topones reales sin trabar la planificación libre de la directiva:</p>
               <ul>
-                <li><strong>Aviso visual en rojo (⛔ Topón):</strong> Apenas seleccionas una asignatura en el panel izquierdo, el calendario te muestra en color rojo todos los bloques donde ese profesor <strong>ya está haciendo clases en otro curso</strong> (indicando en qué curso está).</li>
-                <li><strong>Contador automático de horas:</strong> Cada asignatura muestra su avance (ej. <code>6 / 6h</code>). Cuando las horas del Plan de Estudio ya están completas, el sistema avisa y evita sobreasignar horas de más.</li>
-                <li><strong>Excepción automática para Talleres (T):</strong> El bloque de <em>Talleres Electivos / Rotativos</em> permite asignarse en paralelo en los cursos del mismo ciclo sin marcar falso error de topón.</li>
+                <li><strong>Aviso visual en rojo (⛔ Topón):</strong> Al seleccionar un ramo/profesor, el calendario marca en rojo los bloques donde ese docente <strong>ya está haciendo clases en otro curso</strong>.</li>
+                <li><strong>Sin bloqueo por topes previos de horas:</strong> Puedes ubicar libremente a los profesores en el horario primero y revisar después el total exacto de horas pedagógicas y cronológicas de cada uno.</li>
+                <li><strong>Excepción automática para Talleres (T):</strong> El bloque de <em>Talleres Electivos / Rotativos</em> permite asignarse en paralelo en los cursos del mismo ciclo sin falso topón.</li>
               </ul>
             </div>
 
@@ -778,8 +863,11 @@
                 <span class="cloud-dot connected" id="cloudStatusDot"></span>
                 <span id="cloudStatusText">☁️ Estado de Base de Datos</span>
               </button>
-              <button class="btn btn-outline btn-sm" id="btnLoadBaseSchedule" type="button" title="Cargar la propuesta de horario base completo (38/38 bloques) sin topones">
-                📋 Cargar Horario Base Propuesto (38/38)
+              <button class="btn btn-outline btn-sm" id="btnLoadBaseSchedule" type="button" title="Cargar la propuesta de horario base 2026 completo (38/38 bloques) sin topones">
+                📋 Cargar Horario Base 2026 (38/38)
+              </button>
+              <button class="btn btn-primary btn-sm" id="btnLoad2027OfficialData" type="button" title="Cargar nómina docente, jefaturas, asistentes (A:) y Carga Horaria 2027">
+                📅 Cargar Nómina y Carga Oficial 2027
               </button>
               <button class="btn btn-danger-outline btn-sm" id="btnResetYearData" type="button" title="Reiniciar el tablero de horarios a cero (0/38 bloques) manteniendo cursos, asignaturas y profesores">
                 🧹 Reiniciar Todo el Año a Cero (0/38)
@@ -797,15 +885,42 @@
 
   </main>
 
-  <!-- Modal para Asignación Rápida al hacer clic en una celda -->
+  <!-- Modal para Asignación Rápida y Directa al hacer clic en una celda -->
   <div id="cellAssignModal" class="modal-backdrop hidden no-print">
-    <div class="modal-dialog">
+    <div class="modal-dialog" style="max-width:600px;">
       <div class="modal-header">
         <h3 id="modalCellTitle">Asignar Bloque Horario</h3>
         <button class="modal-close" id="btnCloseModal" type="button">✕</button>
       </div>
       <div class="modal-body">
-        <p id="modalCellSubtitle" class="helper-text"></p>
+        <p id="modalCellSubtitle" class="helper-text" style="padding:0 0 0.65rem 0;"></p>
+
+        <!-- Asignación Libre Directa: Elegir Ramo + Cualquier Profesor Libre -->
+        <div class="direct-assign-box" id="directAssignBox">
+          <div class="direct-assign-title">⚡ Asignar Directamente (Elige Ramo y Profesor disponible)</div>
+          <div class="direct-assign-grid">
+            <div class="form-group">
+              <label for="modalDirectSubjectSelect">Asignatura</label>
+              <select id="modalDirectSubjectSelect" class="form-control form-control-sm"></select>
+            </div>
+            <div class="form-group">
+              <label for="modalDirectTeacherSelect">Profesor(a) para este bloque</label>
+              <select id="modalDirectTeacherSelect" class="form-control form-control-sm"></select>
+            </div>
+            <div class="form-group">
+              <label for="modalDirectCoTeacherSelect">Apoyo SEP en sala (Opcional)</label>
+              <select id="modalDirectCoTeacherSelect" class="form-control form-control-sm">
+                <option value="">— Sin apoyo SEP —</option>
+              </select>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btnModalDirectAssign">
+              ✅ Asignar
+            </button>
+          </div>
+          <div id="modalDirectDualHint" class="direct-dual-hint hidden"></div>
+        </div>
+
+        <div class="modal-quick-divider">O selecciona con 1 clic una asignatura configurada en el curso:</div>
         <div id="modalOptionsList" class="modal-options-list"></div>
       </div>
       <div class="modal-footer">
@@ -813,6 +928,32 @@
           🗑️ Quitar asignación actual
         </button>
         <button class="btn btn-outline btn-sm" id="btnModalCancel" type="button">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal para Asignar Curso y Asignatura directamente desde el Horario por Profesor -->
+  <div id="teacherSlotAssignModal" class="modal-backdrop hidden no-print">
+    <div class="modal-dialog" style="max-width:520px;">
+      <div class="modal-header">
+        <h3 id="teacherSlotModalTitle">Asignar Clase al Profesor</h3>
+        <button class="modal-close" id="btnCloseTeacherSlotModal" type="button">✕</button>
+      </div>
+      <div class="modal-body form-stack">
+        <p id="teacherSlotModalSubtitle" class="helper-text" style="padding:0;"></p>
+        <div class="form-group">
+          <label for="teacherSlotCourseSelect">1. Curso (muestra si el curso está libre u ocupado en esta hora)</label>
+          <select id="teacherSlotCourseSelect" class="form-control"></select>
+        </div>
+        <div class="form-group">
+          <label for="teacherSlotSubjectSelect">2. Asignatura a impartir</label>
+          <select id="teacherSlotSubjectSelect" class="form-control"></select>
+        </div>
+        <div id="teacherSlotDualNotice" class="direct-dual-hint hidden"></div>
+      </div>
+      <div class="modal-footer" style="justify-content:flex-end; gap:0.5rem;">
+        <button class="btn btn-outline btn-sm" id="btnCancelTeacherSlotModal" type="button">Cancelar</button>
+        <button class="btn btn-primary btn-sm" id="btnConfirmTeacherSlotAssign" type="button">✅ Ubicar en Horario</button>
       </div>
     </div>
   </div>
@@ -1057,8 +1198,8 @@
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label for="teacherMaxHoursInput" title="Tope máximo de horas pedagógicas en cursos 1º a 8º">Hrs Máx. Cursos (1º-8º)</label>
-              <input type="number" id="teacherMaxHoursInput" class="form-control" min="0" max="44" value="30" required />
+              <label for="teacherMaxHoursInput" title="Referencia opcional (no bloquea la asignación libre en el calendario)">Hrs Ref. Cursos (Opcional)</label>
+              <input type="number" id="teacherMaxHoursInput" class="form-control" min="0" max="44" value="38" />
             </div>
             <div class="form-group">
               <label for="teacherOtherLectivasInput" title="Horas lectivas fuera de 1º-8º (Ej: Kínder, Coordinación CRA)">Otras Lectivas (Kº/CRA)</label>
@@ -1152,6 +1293,7 @@
             <select id="selectNewYearMode" class="form-control">
               <option value="clone_structure">📋 Clonar docentes, cursos, bloques y planes del año actual (horario en blanco 0/38)</option>
               <option value="clone_all">📄 Clonar todo del año actual (incluyendo bloques de horario ya asignados)</option>
+              <option value="official_2027">📅 Cargar Nómina, Jefaturas, Asistentes y Carga Oficial 2027</option>
               <option value="blank_base">🧹 Iniciar desde plantilla base institucional en blanco (0/38)</option>
             </select>
           </div>

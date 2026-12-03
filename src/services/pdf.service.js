@@ -293,16 +293,23 @@ function renderCourseSchedulePageInPdf(doc, course, logoDataUrl, config) {
   const marginX = 10;
 
   const headTeacher = course.headTeacherId ? state.teachers.find((t) => t.id === course.headTeacherId) : null;
+  const assistantLabel = course.assistantName ? `A: ${course.assistantName}` : '';
   const reqs = state.requirements.filter((r) => r.courseId === course.id);
-  const totalPlanned = reqs.reduce((acc, r) => acc + Number(r.hoursPerWeek || 0), 0);
-  const totalAssigned = reqs.reduce((acc, r) => acc + getAssignedHoursForRequirement(r.id), 0);
+  const totalPlanned = reqs.reduce((acc, r) => acc + Number(r.hoursPerWeek || 0), 0) || getTotalWeeklyClassSlots(state.periods);
+  let totalAssigned = 0;
+  for (const k in state.assignments) {
+    if (state.assignments[k].courseId === course.id) totalAssigned++;
+  }
+
+  const staffParts = [];
+  if (headTeacher) staffParts.push(`Prof. Jefe: ${headTeacher.name}`);
+  if (assistantLabel) staffParts.push(assistantLabel);
+  staffParts.push(`${totalAssigned}/${totalPlanned} hrs`);
 
   const startY = drawInstitutionalHeader(doc, logoDataUrl, {
     title: `HORARIO DE CLASES — ${course.name.toUpperCase()}`,
     rightBadge: `${course.name.toUpperCase()} · AÑO ${currentSchoolYear}`,
-    rightSub: headTeacher
-      ? `Prof. Jefe: ${headTeacher.name} (${totalAssigned}/${totalPlanned} hrs)`
-      : `Carga asignada: ${totalAssigned} / ${totalPlanned} bloques`
+    rightSub: staffParts.join(' · ')
   });
 
   // Construir filas de la tabla de horario (Bloques + Recreos)
@@ -351,10 +358,12 @@ function renderCourseSchedulePageInPdf(doc, course, logoDataUrl, config) {
       const a = state.assignments[slotKey(course.id, day.index, period.id)];
       if (a) {
         const teacher = state.teachers.find((t) => t.id === a.teacherId);
+        const coTeacher = a.coTeacherId ? state.teachers.find((t) => t.id === a.coTeacherId) : null;
         const req = state.requirements.find((r) => r.id === a.reqId);
         const cellColor = (req && req.color) || (teacher && teacher.color) || '#2563eb';
         const teacherLabel = teacher ? `${teacher.name} (${teacher.initials})` : 'Sin profesor';
-        row.push(`${a.subject}\n${teacherLabel}`);
+        const coLabel = coTeacher ? `\n+ ${coTeacher.name}` : '';
+        row.push(`${a.subject}\n${teacherLabel}${coLabel}`);
         cellMetaMap[`${rowIdx}_${colIdx}`] = { color: cellColor };
       } else {
         row.push('—');
@@ -452,10 +461,28 @@ function renderCourseSchedulePageInPdf(doc, course, logoDataUrl, config) {
         for (let c = 0; c < summaryCols; c++) {
           const item = chunk[c];
           if (item) {
-            const t = state.teachers.find((x) => x.id === item.teacherId);
+            const teacherIds = getRequirementTeacherIds(item);
             const asg = getAssignedHoursForRequirement(item.id);
+            let teachersText = 'S/P';
+            if (teacherIds.length > 1) {
+              teachersText = teacherIds
+                .map((tid) => {
+                  const tx = state.teachers.find((x) => x.id === tid);
+                  const th = getAssignedHoursForRequirementAndTeacher(item.id, tid);
+                  return tx ? `${tx.name} (${th}h)` : '';
+                })
+                .filter(Boolean)
+                .join(' / ');
+            } else if (teacherIds.length === 1) {
+              const t = state.teachers.find((x) => x.id === teacherIds[0]);
+              teachersText = t ? t.name : 'S/P';
+            }
+            if (item.coTeacherId) {
+              const coT = state.teachers.find((x) => x.id === item.coTeacherId);
+              if (coT) teachersText += ` / ${coT.name}`;
+            }
             rowCells.push(
-              `[${item.shortCode || item.subject.slice(0, 3)}] ${item.subject}: ${t ? t.name : 'S/P'} (${asg}/${item.hoursPerWeek}h)`
+              `[${item.shortCode || item.subject.slice(0, 3)}] ${item.subject}: ${teachersText} (${asg}/${item.hoursPerWeek}h)`
             );
           } else {
             rowCells.push('');
@@ -522,20 +549,31 @@ function renderTeacherSchedulePageInPdf(doc, teacher, logoDataUrl, config) {
     startY,
     margin: { left: marginX, right: marginX },
     head: [[
-      'HRS EN CURSOS (1º-8º)',
+      'HRS EN HORARIO (1º-8º)',
       'OTRAS LECTIVAS / SEP',
       'TOTAL AULA (PEDAG. / CRON.)',
       'HRS NO LECTIVAS (CRON.)',
       'PROPORCIÓN LEGAL 65/35',
-      'DETALLE SEP / NO LECTIVAS'
+      'CURSOS Y DETALLE SEP / NO LECTIVAS'
     ]],
     body: [[
-      `${scheduledCourses} / ${plannedCourses} hrs pedag.`,
+      `${scheduledCourses} hrs pedag. (${((scheduledCourses * 45) / 60).toFixed(2)}h cron.)`,
       `+${otherLectivas}h Otras · +${sepHours}h SEP`,
       `${totalAulaPedag} hrs pedag. (${totalAulaChrono.toFixed(2)}h cron.)`,
       `${nonTeachingChrono.toFixed(2)} hrs cronológicas`,
       `${pctLectivo}% Aula / ${pctNoLectivo}% No Lect.`,
-      `${[teacher.sepDetail, teacher.nonTeachingActivities].filter(Boolean).join(' · ') || 'Según planificación UTP'}`
+      `${
+        [
+          getTeacherCourseSubjectBreakdown(teacher.id)
+            .filter((b) => b.assignedHours > 0)
+            .map((b) => `${b.courseShort} ${b.shortCode} (${b.assignedHours}h)`)
+            .join(', '),
+          teacher.sepDetail,
+          teacher.nonTeachingDetail || teacher.nonTeachingActivities
+        ]
+          .filter(Boolean)
+          .join(' · ') || 'Según planificación UTP'
+      }`
     ]],
     theme: 'grid',
     styles: {
@@ -598,7 +636,8 @@ function renderTeacherSchedulePageInPdf(doc, teacher, logoDataUrl, config) {
       if (slots.length > 0) {
         const lines = slots.map((s) => {
           const c = state.courses.find((x) => x.id === s.courseId);
-          return `${c ? c.name : ''}: ${s.subject}`;
+          const roleNote = s.coTeacherId === teacher.id && s.teacherId !== teacher.id ? ' (Apoyo SEP)' : '';
+          return `${c ? c.name : ''}: ${s.subject}${roleNote}`;
         });
         row.push(lines.join('\n'));
         cellMetaMap[`${rowIdx}_${colIdx}`] = { color: teacher.color || '#2563eb' };
@@ -746,9 +785,11 @@ function renderPanoramaDayPageInPdf(doc, dayIndex, logoDataUrl, config) {
     state.courses.forEach((course) => {
       const a = state.assignments[slotKey(course.id, dayIndex, period.id)];
       if (!a) return;
-      const t = state.teachers.find((x) => x.id === a.teacherId);
-      if (t && t.isMultiCourseWorkshop) return;
-      teacherCountsInRow[a.teacherId] = (teacherCountsInRow[a.teacherId] || 0) + 1;
+      [a.teacherId, a.coTeacherId].filter(Boolean).forEach((tid) => {
+        const t = state.teachers.find((x) => x.id === tid);
+        if (t && t.isMultiCourseWorkshop) return;
+        teacherCountsInRow[tid] = (teacherCountsInRow[tid] || 0) + 1;
+      });
     });
     const hasConflict = Object.values(teacherCountsInRow).some((cnt) => cnt > 1);
 
@@ -757,7 +798,10 @@ function renderPanoramaDayPageInPdf(doc, dayIndex, logoDataUrl, config) {
       const a = state.assignments[slotKey(course.id, dayIndex, period.id)];
       if (a) {
         const t = state.teachers.find((x) => x.id === a.teacherId);
-        row.push(`${a.subject}\n${t ? `${t.initials} (${t.name.split(' ')[0]})` : ''}`);
+        const coT = a.coTeacherId ? state.teachers.find((x) => x.id === a.coTeacherId) : null;
+        const tStr = t ? `${t.initials} (${t.name.split(' ')[0]})` : '';
+        const coStr = coT ? ` / ${coT.initials}` : '';
+        row.push(`${a.subject}\n${tStr}${coStr}`);
         cellColorMap[`${rowIdx}_${cIdx + 1}`] = t ? t.color : '#2563eb';
       } else {
         row.push('—');
@@ -863,10 +907,11 @@ function renderWeeklySabanaPageInPdf(doc, logoDataUrl, config) {
     columns.forEach((col, cIdx) => {
       const a = state.assignments[slotKey(course.id, col.dayIndex, col.periodId)];
       const teacher = a ? state.teachers.find((t) => t.id === a.teacherId) : null;
+      const coTeacher = a && a.coTeacherId ? state.teachers.find((t) => t.id === a.coTeacherId) : null;
       if (a) {
         assignedCount++;
         const subjCode = a.shortCode || a.subject.slice(0, 3).toUpperCase();
-        const profCode = teacher ? teacher.initials : '';
+        const profCode = teacher ? (coTeacher ? `${teacher.initials}/${coTeacher.initials}` : teacher.initials) : '';
         row.push(`${subjCode}\n${profCode}`);
         if (teacher && teacher.color) {
           cellColorMap[`${rIdx}_${cIdx + 1}`] = teacher.color;
@@ -980,9 +1025,15 @@ function renderWorkloadReportInPdf(doc, logoDataUrl, config) {
     const pctLectivo = contractChrono > 0 ? Math.round((totalAulaChrono / contractChrono) * 100) : 0;
     const pctNoLectivo = Math.max(0, 100 - pctLectivo);
 
+    const coursesSummary = getTeacherCourseSubjectBreakdown(t.id)
+      .filter((b) => b.assignedHours > 0)
+      .map((b) => `${b.courseShort} ${b.shortCode}:${b.assignedHours}h`)
+      .join(', ');
+
     const details = [
+      coursesSummary ? `Cursos: ${coursesSummary}` : '',
       t.sepDetail ? `SEP: ${t.sepDetail}` : '',
-      t.nonTeachingActivities ? `No Lect.: ${t.nonTeachingActivities}` : ''
+      t.nonTeachingDetail || t.nonTeachingActivities ? `No Lect.: ${t.nonTeachingDetail || t.nonTeachingActivities}` : ''
     ]
       .filter(Boolean)
       .join(' | ');
@@ -991,7 +1042,7 @@ function renderWorkloadReportInPdf(doc, logoDataUrl, config) {
       t.initials || '',
       t.name,
       t.specialty,
-      `${scheduledCourses}/${plannedCourses}h`,
+      `${scheduledCourses}h ped.\n(${((scheduledCourses * 45) / 60).toFixed(1)}h cron.)`,
       otherLectivas > 0 || sepHours > 0 ? `+${otherLectivas}h / +${sepHours}h SEP` : '0h',
       `${totalAulaPedag}h ped.\n(${totalAulaChrono.toFixed(2)}h cron.)`,
       `${nonTeachingChrono.toFixed(2)}h cron.`,
