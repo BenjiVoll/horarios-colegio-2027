@@ -53,12 +53,24 @@ function getAssignedHoursForRequirement(reqId, ignoreSlotKey = null) {
   return count;
 }
 
+function getAssignedCoTeacherHoursForRequirement(reqId, coTeacherId = null, ignoreSlotKey = null) {
+  let count = 0;
+  for (const key in state.assignments) {
+    if (key === ignoreSlotKey) continue;
+    const a = state.assignments[key];
+    if (a.reqId === reqId && a.coTeacherId && (!coTeacherId || a.coTeacherId === coTeacherId)) {
+      count++;
+    }
+  }
+  return count;
+}
+
 function getAssignedHoursForRequirementAndTeacher(reqId, teacherId, ignoreSlotKey = null) {
   let count = 0;
   for (const key in state.assignments) {
     if (key === ignoreSlotKey) continue;
     const a = state.assignments[key];
-    if (a.reqId === reqId && a.teacherId === teacherId) {
+    if (a.reqId === reqId && (a.teacherId === teacherId || a.coTeacherId === teacherId)) {
       count++;
     }
   }
@@ -107,9 +119,9 @@ function getCoTeachingHoursForTeacher(teacherId, ignoreSlotKey = null) {
 function getTeacherCourseSubjectBreakdown(teacherId) {
   const map = new Map();
 
-  // 1. Incluir asignaturas donde el profesor figura como 1º, 2º o co-docente SEP en el Plan de Estudio
+  // 1. Incluir asignaturas donde el profesor figura como titular o co-docente en el Plan de Estudio
   state.requirements.forEach((r) => {
-    if (r.teacherId !== teacherId && r.secondTeacherId !== teacherId && r.coTeacherId !== teacherId) return;
+    if (r.teacherId !== teacherId && r.coTeacherId !== teacherId) return;
     const course = state.courses.find((c) => c.id === r.courseId);
     const key = `${r.courseId}__${r.id}`;
     map.set(key, {
@@ -121,13 +133,13 @@ function getTeacherCourseSubjectBreakdown(teacherId) {
       shortCode: r.shortCode || r.subject.slice(0, 4).toUpperCase(),
       assignedHours: 0,
       coursePlanHours: Number(r.hoursPerWeek || 0),
-      isDualTeacher: Boolean(r.secondTeacherId && r.secondTeacherId !== r.teacherId),
+      isDualTeacher: false,
       isCoTeacherSep: r.coTeacherId === teacherId && r.teacherId !== teacherId,
-      roleLabel: r.coTeacherId === teacherId ? 'Apoyo SEP' : r.secondTeacherId === teacherId ? '2º Prof.' : 'Prof. 1'
+      roleLabel: r.coTeacherId === teacherId ? 'Co-docencia' : 'Titular'
     });
   });
 
-  // 2. Contar todos los bloques reales asignados al profesor en el calendario (titular o apoyo SEP)
+  // 2. Contar todos los bloques reales asignados al profesor en el calendario (titular o co-docente)
   for (const slot in state.assignments) {
     const a = state.assignments[slot];
     if (a.teacherId !== teacherId && a.coTeacherId !== teacherId) continue;
@@ -144,9 +156,9 @@ function getTeacherCourseSubjectBreakdown(teacherId) {
         shortCode: (req ? req.shortCode : a.shortCode) || String(a.subject || '').slice(0, 4).toUpperCase(),
         assignedHours: 0,
         coursePlanHours: req ? Number(req.hoursPerWeek || 0) : 0,
-        isDualTeacher: Boolean(req && req.secondTeacherId && req.secondTeacherId !== req.teacherId),
+        isDualTeacher: false,
         isCoTeacherSep: a.coTeacherId === teacherId && a.teacherId !== teacherId,
-        roleLabel: a.coTeacherId === teacherId ? 'Apoyo SEP' : ''
+        roleLabel: a.coTeacherId === teacherId ? 'Co-docencia' : ''
       });
     }
     map.get(key).assignedHours += 1;
@@ -614,53 +626,29 @@ function assignRequirementToSlot(
     }
   }
 
-  // Control de hasta 2 profesores en Lenguaje y Matemática (1º a 4º Básico) vs otros ramos
-  const allowsTwoTeachers = canCourseSubjectHaveTwoTeachers(course, req.subject, req.shortCode);
+  // Control de profesor titular del ramo (la co-docencia va en el mismo bloque mediante coTeacherId)
   const distinctInCalendar = getDistinctAssignedTeachersForRequirement(req.id, targetKey);
-
-  if (allowsTwoTeachers) {
-    const otherDistinct = distinctInCalendar.filter((tid) => tid !== teacher.id);
-    if (otherDistinct.length >= 2) {
-      if (!silent) {
-        const names = otherDistinct
-          .map((tid) => state.teachers.find((x) => x.id === tid)?.initials || tid)
-          .join(' y ');
-        showToast(
-          `⚠️ En ${course.name}, "${req.subject}" admite hasta 2 profesores en bloques separados (ya están ${names}). Quita los bloques de uno si deseas reemplazarlo.`,
-          'warn'
-        );
-      }
-      return false;
-    }
-  } else if (teacher.id !== req.teacherId) {
+  if (teacher.id !== req.teacherId) {
     const otherDistinct = distinctInCalendar.filter((tid) => tid !== teacher.id);
     if (otherDistinct.length > 0 && !silent) {
       const currentT = state.teachers.find((x) => x.id === otherDistinct[0]);
+      const isCoTeach34 = canCourseSubjectHaveCoTeacher34(course, req.subject, req.shortCode);
+      const hintCoTeach = isCoTeach34
+        ? `\n\n💡 Nota: Si deseas agregar a ${teacher.name} en CO-DOCENCIA junto a ${
+            currentT ? currentT.name : 'el titular'
+          } (en el mismo bloque), cancélalo y selecciónalo en "Co-docente en sala".`
+        : '';
       const proceedSwitch = confirm(
-        `En ${course.name}, "${req.subject}" tiene bloques asignados a ${currentT ? currentT.name : 'otro docente'} (solo Lenguaje y Matemática de 1º a 4º admiten 2 profesores en el mismo curso).\n\n` +
-          `¿Deseas asignar este bloque a ${teacher.name} y dejarlo como profesor encargado del ramo?`
+        `En ${course.name}, "${req.subject}" tiene bloques con ${currentT ? currentT.name : 'otro docente'} como titular.\n` +
+          `¿Deseas cambiar el profesor titular del ramo a ${teacher.name}?${hintCoTeach}`
       );
       if (!proceedSwitch) return false;
     }
   }
 
-  const currentReqHours = getAssignedHoursForRequirement(req.id, targetKey);
-
   if (!silent) pushUndoSnapshot();
 
-  // Sincronizar automáticamente los profesores del ramo en el curso cuando se asigna directo desde el calendario
-  if (allowsTwoTeachers) {
-    if (teacher.id !== req.teacherId && teacher.id !== req.secondTeacherId) {
-      if (!req.secondTeacherId) {
-        req.secondTeacherId = teacher.id;
-      } else if (getAssignedHoursForRequirementAndTeacher(req.id, req.secondTeacherId, targetKey) === 0) {
-        req.secondTeacherId = teacher.id;
-      } else if (getAssignedHoursForRequirementAndTeacher(req.id, req.teacherId, targetKey) === 0) {
-        req.teacherId = teacher.id;
-      }
-    }
-  } else if (teacher.id !== req.teacherId) {
-    // Si es ramo de 1 solo profesor: actualizar titular si no había bloques previos o si el usuario confirmó cambiarlo
+  if (teacher.id !== req.teacherId) {
     let canMigrateAll = true;
     for (const k in state.assignments) {
       if (k === targetKey) continue;
@@ -677,9 +665,17 @@ function assignRequirementToSlot(
         if (k === targetKey) continue;
         if (state.assignments[k].reqId === req.id) {
           state.assignments[k].teacherId = teacher.id;
+          if (state.assignments[k].coTeacherId === teacher.id) {
+            state.assignments[k].coTeacherId = null;
+          }
         }
       }
     }
+  }
+
+  if (coTeacher && !req.coTeacherId) {
+    req.coTeacherId = coTeacher.id;
+    req.hasConfiguredCoTeacher = true;
   }
 
   state.assignments[targetKey] = {
@@ -801,12 +797,9 @@ function syncRequirementsFromAssignments(targetCourseId = null) {
       state.requirements.push(req);
     } else {
       if (teacherIds[0]) req.teacherId = teacherIds[0];
-      if (teacherIds.length > 1) {
-        req.secondTeacherId = teacherIds[1];
-      } else if (!req.isManualPlan) {
-        req.secondTeacherId = null;
-      }
-      req.coTeacherId = coTeacherIds[0] || (req.isManualPlan ? req.coTeacherId || null : null);
+      req.coTeacherId =
+        coTeacherIds[0] || (req.isManualPlan || req.hasConfiguredCoTeacher ? req.coTeacherId || null : null);
+      req.secondTeacherId = null;
       if (req.isManualPlan) {
         req.hoursPerWeek = Math.max(Number(req.hoursPerWeek || 0), assignedCount);
       } else {
@@ -899,56 +892,56 @@ function assignDirectCourseSubjectTeacher(
 }
 
 /**
- * Configura o quita rápidamente el 2º profesor de Lenguaje o Matemática (1º a 4º Básico).
+ * Configura o quita rápidamente el Co-docente (en el mismo bloque) de una asignatura del curso
+ * (especialmente Lenguaje y Matemática en 3º y 4º Básico, o apoyo SEP en Educación Física).
  */
-function setRequirementSecondTeacherQuick(reqId, secondTeacherId) {
+function setRequirementCoTeacherQuick(reqId, coTeacherId, applyToAllExistingSlots = true) {
   const req = state.requirements.find((r) => r.id === reqId);
-  if (!req) return false;
+  if (!req) return { ok: false, applied: 0, skipped: 0 };
 
-  const course = state.courses.find((c) => c.id === req.courseId);
-  if (!canCourseSubjectHaveTwoTeachers(course || req.courseId, req.subject, req.shortCode)) {
-    showToast('Solo Lenguaje y Matemática de 1º a 4º Básico admiten un 2º profesor.', 'warn');
-    return false;
+  const cleanCo = String(coTeacherId || '').trim();
+  if (cleanCo && cleanCo === req.teacherId) {
+    showToast('El co-docente debe ser distinto al profesor titular del ramo.', 'warn');
+    return { ok: false, applied: 0, skipped: 0 };
   }
-
-  const cleanSecond = String(secondTeacherId || '').trim();
-  if (cleanSecond && cleanSecond === req.teacherId) {
-    showToast('El 2º profesor debe ser distinto al 1º profesor encargado.', 'warn');
-    return false;
+  if (cleanCo && !state.teachers.some((t) => t.id === cleanCo)) {
+    showToast('Selecciona un co-docente válido.', 'warn');
+    return { ok: false, applied: 0, skipped: 0 };
   }
-
-  const prevSecond = req.secondTeacherId || '';
-  if (prevSecond === cleanSecond) return true;
 
   pushUndoSnapshot();
-  req.secondTeacherId = cleanSecond || null;
+  const prevCo = req.coTeacherId || '';
+  req.coTeacherId = cleanCo || null;
+  req.hasConfiguredCoTeacher = Boolean(cleanCo);
 
-  // Si se reemplazó un 2º profesor que ya tenía bloques en el horario por otro nuevo, actualizar esos bloques si no hay topón
-  if (prevSecond && cleanSecond) {
-    for (const k in state.assignments) {
-      const a = state.assignments[k];
-      if (a.reqId === req.id && a.teacherId === prevSecond) {
-        if (!findTeacherConflict(cleanSecond, a.dayIndex, a.periodId, req.courseId) && !isTeacherUnavailable(cleanSecond, a.dayIndex, a.periodId)) {
-          a.teacherId = cleanSecond;
-        }
+  let applied = 0;
+  let skipped = 0;
+
+  for (const k in state.assignments) {
+    const a = state.assignments[k];
+    if (a.reqId !== req.id) continue;
+
+    if (!cleanCo) {
+      if (a.coTeacherId) {
+        a.coTeacherId = null;
+        applied++;
       }
-    }
-  } else if (prevSecond && !cleanSecond) {
-    // Si se quitó el 2º profesor, liberar o pasar sus bloques al 1º profesor si está disponible
-    for (const k in state.assignments) {
-      const a = state.assignments[k];
-      if (a.reqId === req.id && a.teacherId === prevSecond) {
-        if (!findTeacherConflict(req.teacherId, a.dayIndex, a.periodId, req.courseId) && !isTeacherUnavailable(req.teacherId, a.dayIndex, a.periodId)) {
-          a.teacherId = req.teacherId;
-        } else {
-          delete state.assignments[k];
-        }
+    } else if (applyToAllExistingSlots || a.coTeacherId === prevCo) {
+      if (
+        !findTeacherConflict(cleanCo, a.dayIndex, a.periodId, req.courseId) &&
+        !isTeacherUnavailable(cleanCo, a.dayIndex, a.periodId)
+      ) {
+        a.coTeacherId = cleanCo;
+        applied++;
+      } else {
+        if (a.coTeacherId === prevCo) a.coTeacherId = null;
+        skipped++;
       }
     }
   }
 
   saveState();
-  return true;
+  return { ok: true, applied, skipped };
 }
 
 function removeSlotAssignment(courseId, dayIndex, periodId) {

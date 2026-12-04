@@ -178,8 +178,25 @@ async function pullStateFromCloud(year = currentSchoolYear, options = { force: f
 
     const cloudData = await res.json();
 
-    // Si la base de datos en la nube aún está vacía (primera vez), subimos nuestro estado inicial (0/38)
-    if (!cloudData || !Array.isArray(cloudData.courses)) {
+    // Si la base de datos en la nube aún está vacía o conserva la plantilla antigua pre-2027 (t_bt / t_rc), subimos la nueva Carga Oficial 2027
+    const isLegacyCloudSeed =
+      String(year) === '2027' &&
+      Array.isArray(cloudData?.teachers) &&
+      cloudData.teachers.some((t) => t && (t.id === 't_bt' || t.id === 't_rc')) &&
+      !cloudData.teachers.some((t) => t && (t.id === 't_ro' || t.id === 't_dani'));
+
+    if (!cloudData || !Array.isArray(cloudData.courses) || isLegacyCloudSeed) {
+      if (isLegacyCloudSeed && typeof getInstitutionalBaseData === 'function') {
+        state = getInstitutionalBaseData(true, true);
+        state.updatedAt = Date.now();
+        state.clientId = CLIENT_SESSION_ID;
+        try {
+          localStorage.setItem(getStorageKeyForYear(year), JSON.stringify(state));
+        } catch (e) {
+          console.error(e);
+        }
+        renderAll(true);
+      }
       await pushStateToCloud(year);
       return true;
     }
@@ -300,7 +317,7 @@ function loadState(year = null) {
       currentSchoolYear = String(year);
       localStorage.setItem(ACTIVE_YEAR_KEY, currentSchoolYear);
     } else {
-      currentSchoolYear = localStorage.getItem(ACTIVE_YEAR_KEY) || '2026';
+      currentSchoolYear = localStorage.getItem(ACTIVE_YEAR_KEY) || '2027';
     }
 
     ensureYearInList(currentSchoolYear);
@@ -344,10 +361,10 @@ function loadState(year = null) {
     console.error('Error al cargar almacenamiento local:', err);
   }
 
-  // Por defecto inicia con los datos correspondientes al año escolar activo
+  // Por defecto inicia con la Carga Horaria Oficial 2027 pre-armada sin topones
   state = typeof getDefaultDataForYear === 'function'
-    ? getDefaultDataForYear(currentSchoolYear, false)
-    : getInstitutionalBaseData(false);
+    ? getDefaultDataForYear(currentSchoolYear, true)
+    : getInstitutionalBaseData(true);
   state.updatedAt = Date.now();
   state.clientId = CLIENT_SESSION_ID;
   try {

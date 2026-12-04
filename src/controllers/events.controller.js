@@ -628,7 +628,6 @@ function initEventListeners() {
     }
     const reqId = document.getElementById('reqIdInput').value;
     const roomInput = document.getElementById('reqRoomInput');
-    const secondTeacherEl = document.getElementById('reqSecondTeacherSelect');
     const coTeacherEl = document.getElementById('reqCoTeacherSelect');
 
     const validation = validateRequirementPayload(
@@ -636,7 +635,6 @@ function initEventListeners() {
         subject: document.getElementById('reqSubjectInput').value,
         shortCode: document.getElementById('reqShortCodeInput').value,
         teacherId: document.getElementById('reqTeacherSelect').value,
-        secondTeacherId: secondTeacherEl && !secondTeacherEl.disabled ? secondTeacherEl.value : '',
         coTeacherId: coTeacherEl ? coTeacherEl.value : '',
         hoursPerWeek: document.getElementById('reqHoursInput').value,
         room: roomInput ? roomInput.value : ''
@@ -652,7 +650,7 @@ function initEventListeners() {
       return;
     }
 
-    const { subject, shortCode, teacherId, secondTeacherId, coTeacherId, hoursPerWeek, room } = validation.data;
+    const { subject, shortCode, teacherId, coTeacherId, hoursPerWeek, room } = validation.data;
 
     // Si cambia el 1º docente encargado de bloques ya asignados, verificar si se producen topones
     if (reqId) {
@@ -686,15 +684,15 @@ function initEventListeners() {
       if (idx !== -1) {
         const prevReq = state.requirements[idx];
         const oldT1 = prevReq.teacherId;
-        const oldT2 = prevReq.secondTeacherId || null;
 
         state.requirements[idx] = {
           ...prevReq,
           subject,
           shortCode,
           teacherId,
-          secondTeacherId: secondTeacherId || null,
+          secondTeacherId: null,
           coTeacherId: coTeacherId || null,
+          hasConfiguredCoTeacher: Boolean(coTeacherId),
           hoursPerWeek,
           room,
           isManualPlan: true
@@ -706,16 +704,17 @@ function initEventListeners() {
           a.subject = subject;
           a.shortCode = shortCode;
           a.room = room;
-          a.coTeacherId = coTeacherId || null;
+          if (!coTeacherId) {
+            a.coTeacherId = null;
+          } else if (
+            !findTeacherConflict(coTeacherId, a.dayIndex, a.periodId, a.courseId) &&
+            !isTeacherUnavailable(coTeacherId, a.dayIndex, a.periodId)
+          ) {
+            a.coTeacherId = coTeacherId;
+          }
 
           if (oldT1 !== teacherId && a.teacherId === oldT1) {
             a.teacherId = teacherId;
-          } else if (oldT2 && oldT2 !== secondTeacherId && a.teacherId === oldT2) {
-            if (secondTeacherId) {
-              a.teacherId = secondTeacherId;
-            } else if (!findTeacherConflict(teacherId, a.dayIndex, a.periodId, a.courseId) && !isTeacherUnavailable(teacherId, a.dayIndex, a.periodId)) {
-              a.teacherId = teacherId;
-            }
           }
         }
         showToast('Asignatura del curso actualizada.', 'success');
@@ -727,8 +726,9 @@ function initEventListeners() {
         subject,
         shortCode,
         teacherId,
-        secondTeacherId: secondTeacherId || null,
+        secondTeacherId: null,
         coTeacherId: coTeacherId || null,
+        hasConfiguredCoTeacher: Boolean(coTeacherId),
         hoursPerWeek,
         room,
         isManualPlan: true
@@ -804,15 +804,15 @@ function initEventListeners() {
       }
       pushUndoSnapshot();
       sourceReqs.forEach((sr) => {
-        const allowSecondInTarget = canCourseSubjectHaveTwoTeachers(targetCourse || ui.selectedPlanCourseId, sr.subject, sr.shortCode);
         state.requirements.push({
           id: uid('req'),
           courseId: ui.selectedPlanCourseId,
           subject: sr.subject,
           shortCode: sr.shortCode,
           teacherId: sr.teacherId,
-          secondTeacherId: allowSecondInTarget && sr.secondTeacherId ? sr.secondTeacherId : null,
+          secondTeacherId: null,
           coTeacherId: sr.coTeacherId || null,
+          hasConfiguredCoTeacher: Boolean(sr.coTeacherId),
           fixedDayIndex: sr.fixedDayIndex ?? null,
           hoursPerWeek: sr.hoursPerWeek,
           room: sr.room || '',
@@ -971,13 +971,31 @@ function initEventListeners() {
       if (!ui.teacherViewModalSlot) return;
       const cVal = document.getElementById('teacherSlotCourseSelect')?.value || '';
       const sVal = document.getElementById('teacherSlotSubjectSelect')?.value || '';
+      const { teacherId, dayIndex, periodId } = ui.teacherViewModalSlot;
+      const existing = state.assignments[slotKey(cVal, dayIndex, periodId)];
+
+      // Si el curso ya tiene un titular en ese bloque y corresponde a Co-docencia (3º-4º Leng/Mat o EF), sumar como co-docente
+      if (
+        existing &&
+        existing.teacherId !== teacherId &&
+        existing.reqId &&
+        existing.reqId === sVal &&
+        (canCourseSubjectHaveCoTeacher34(cVal, existing.subject, existing.shortCode) || existing.shortCode === 'EF')
+      ) {
+        if (assignRequirementToSlot(cVal, dayIndex, periodId, existing.reqId, false, existing.teacherId, teacherId)) {
+          closeTeacherSlotAssignModal();
+          renderAll();
+        }
+        return;
+      }
+
       if (
         assignDirectCourseSubjectTeacher(
           cVal,
-          ui.teacherViewModalSlot.dayIndex,
-          ui.teacherViewModalSlot.periodId,
+          dayIndex,
+          periodId,
           sVal,
-          ui.teacherViewModalSlot.teacherId
+          teacherId
         )
       ) {
         closeTeacherSlotAssignModal();
@@ -1002,44 +1020,22 @@ function initEventListeners() {
   const btnLoadBase = document.getElementById('btnLoadBaseSchedule');
   if (btnLoadBase) {
     btnLoadBase.addEventListener('click', () => {
-      const msg = `¿Cargar la propuesta de Horario Base Institucional 2026 completo (38/38 bloques sin topones) en el año ${currentSchoolYear}?`;
-      if (!confirm(msg)) return;
-      pushUndoSnapshot();
-      state = getInstitutionalBaseData(true);
-      saveState();
-      renderAll();
-      showToast(
-        `📋 Horario Base completo (38/38 bloques) cargado en pantalla. Presiona "💾 Guardar Cambios" para publicarlo en la nube.`,
-        'success'
-      );
-    });
-  }
-
-  const btnLoad2027 = document.getElementById('btnLoad2027OfficialData');
-  if (btnLoad2027) {
-    btnLoad2027.addEventListener('click', () => {
       if (typeof applyOfficial2027Preset === 'function') {
-        const prefill = confirm(
-          '📅 Vas a cargar la Nómina, Jefaturas, Asistentes (A:) y Carga Horaria Oficial 2027.\n\n' +
-            '• Presiona ACEPTAR para cargarla y PRE-ARMAR el horario automáticamente sin topones (hasta 38 bloques).\n' +
-            '• Presiona CANCELAR si prefieres cargarla con el calendario en blanco (0/38) para armarlo manualmente.'
-        );
-        applyOfficial2027Preset(prefill);
+        applyOfficial2027Preset(true);
       }
     });
   }
 
   document.getElementById('btnResetYearData').addEventListener('click', () => {
-    const msg = `¿Reiniciar el tablero del año ${currentSchoolYear} en blanco (0/38 bloques) conservando los cursos (1º a 8º), asignaturas y profesores correspondientes a ${currentSchoolYear}?`;
+    const msg = `¿Vaciar el tablero y la lista de asignaturas del año ${currentSchoolYear} a cero (0/38 bloques), manteniendo la nómina de profesores, cursos, jefaturas y asistentes 2027?`;
     if (!confirm(msg)) return;
     pushUndoSnapshot();
-    state =
-      typeof getDefaultDataForYear === 'function'
-        ? getDefaultDataForYear(currentSchoolYear, false)
-        : getInstitutionalBaseData(false);
+    state = getInstitutionalBaseData(false, false);
+    state.updatedAt = Date.now();
+    state.clientId = CLIENT_SESSION_ID;
     saveState();
-    renderAll();
-    showToast(`🧹 Horario (${currentSchoolYear}) reiniciado en pantalla. Presiona "💾 Guardar Cambios" para confirmar en la Base de Datos.`, 'info');
+    renderAll(true);
+    showToast(`🧹 Horario y listas (${currentSchoolYear}) vaciados a cero. Presiona "💾 Guardar Cambios" para confirmar en la Base de Datos.`, 'info');
   });
 
   const btnSaveChanges = document.getElementById('btnSaveChanges');

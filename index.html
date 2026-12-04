@@ -117,8 +117,7 @@
         <div class="year-selector-box" title="Cambiar de Año Escolar (cada año guarda su propia planificación de forma independiente en la nube)">
           <label for="selectSchoolYear">Año:</label>
           <select id="selectSchoolYear" class="year-select">
-            <option value="2026">2026</option>
-            <option value="2027">2027</option>
+            <option value="2027" selected>2027</option>
           </select>
           <button type="button" class="btn-add-year" id="btnAddSchoolYear" title="Crear o clonar un nuevo Año Escolar">+</button>
         </div>
@@ -242,21 +241,21 @@
                   <input type="text" id="brushCustomCodeInput" class="form-control form-control-sm" placeholder="Sigla" maxlength="6" style="max-width:78px;" />
                 </div>
 
-                <div class="brush-step-label" style="margin-top:0.5rem;">B. Elige Profesor(a):</div>
+                <div class="brush-step-label" style="margin-top:0.5rem;" id="brushMainTeacherStepLabel">B. Elige Profesor(a):</div>
                 <select id="brushTeacherSelect" class="form-control form-control-sm"></select>
 
                 <div id="brushCoTeacherToggleRow" style="margin-top:0.38rem;">
                   <button type="button" id="btnShowBrushCoTeacher" class="brush-add-coteacher-btn">
-                    + 🤝 Agregar Apoyo SEP en sala (opcional)
+                    + 🤝 Agregar Co-docente / Apoyo SEP en sala
                   </button>
                 </div>
                 <div id="brushCoTeacherBox" class="hidden" style="margin-top:0.42rem;">
                   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem;">
-                    <span class="brush-step-label" style="margin-bottom:0;">C. Apoyo SEP en sala:</span>
+                    <span class="brush-step-label" style="margin-bottom:0;" id="brushCoTeacherStepLabel">C. Co-docente en el mismo bloque:</span>
                     <button type="button" id="btnHideBrushCoTeacher" class="btn-link-inline" style="font-size:0.71rem;">Quitar</button>
                   </div>
                   <select id="brushCoTeacherSelect" class="form-control form-control-sm">
-                    <option value="">— Sin co-docente SEP en sala —</option>
+                    <option value="">— Sin co-docente en sala —</option>
                   </select>
                 </div>
 
@@ -620,16 +619,10 @@
                   <label for="reqTeacherSelect">1º Profesor Encargado *</label>
                   <select id="reqTeacherSelect" class="form-control" required></select>
                 </div>
-                <div class="form-group hidden" id="reqSecondTeacherGroup">
-                  <label for="reqSecondTeacherSelect" id="reqSecondTeacherLabel">2º Profesor (1º a 4º Leng/Mat)</label>
-                  <select id="reqSecondTeacherSelect" class="form-control">
-                    <option value="">— Sin 2º profesor —</option>
-                  </select>
-                </div>
                 <div class="form-group">
-                  <label for="reqCoTeacherSelect">Apoyo SEP en Sala (Opcional)</label>
+                  <label for="reqCoTeacherSelect" id="reqCoTeacherLabel">Co-docente / Apoyo SEP en Sala (3º-4º Leng/Mat, EF)</label>
                   <select id="reqCoTeacherSelect" class="form-control">
-                    <option value="">— Sin co-docente SEP —</option>
+                    <option value="">— Sin co-docente en sala —</option>
                   </select>
                 </div>
                 <div class="form-group">
@@ -767,11 +760,11 @@
             <!-- Paso 1 -->
             <div class="manual-section">
               <div class="manual-badge">1</div>
-              <h3>Asignación Directa en Calendario y 2 Profesores (1º a 4º)</h3>
+              <h3>Asignación Directa y Co-docencia en Sala (3º y 4º Básico)</h3>
               <p>Dirígete a <strong>🗓️ Horario por Curso (1º a 8º)</strong> o <strong>👨‍🏫 Horario por Profesor</strong>:</p>
               <ol>
                 <li><strong>Asignación libre directo en el calendario:</strong> Toca cualquier celda del horario (sin necesidad de preconfigurar topes de horas) y elige directamente la <strong>Asignatura + Profesor disponible</strong>.</li>
-                <li><strong>2 Profesores en Lenguaje y Matemática (1º a 4º Básico):</strong> En los cursos de <code>1º</code> a <code>4º</code>, presiona <strong><code>+ Asignar 2º Profesor</code></strong> en Lenguaje o Matemática en el panel izquierdo (o elige al 2º docente directo en la celda) para repartir sus bloques separados.</li>
+                <li><strong>Co-docencia en Lenguaje y Matemática (3º y 4º Básico — mismo bloque):</strong> En los cursos de <code>3º</code> y <code>4º</code>, presiona <strong><code>+ 🤝 Asignar Co-docente en sala</code></strong> en Lenguaje o Matemática (o elígelo en el pincel / celda) para que ambos profesores entren juntos en el mismo bloque, validando que ninguno tenga topón y sumando las horas a ambos.</li>
                 <li><strong>Revisión de horas en vivo:</strong> Observa el cuadro lateral <strong>📊 Horas por Profesor (En Vivo)</strong> o entra a <strong>📑 Docentes y Carga</strong> para revisar automáticamente cuántas horas lleva cada profesor.</li>
                 <li><strong>Intercambiar o borrar bloques:</strong> Arrastra un bloque sobre otro (o usa <strong>🔄 Mover / Intercambiar</strong>) para hacer enroques sin topones, y usa <code>✕</code> o <strong>🧹 Modo Borrador</strong> para liberar celdas.</li>
               </ol>
@@ -863,14 +856,11 @@
                 <span class="cloud-dot connected" id="cloudStatusDot"></span>
                 <span id="cloudStatusText">☁️ Estado de Base de Datos</span>
               </button>
-              <button class="btn btn-outline btn-sm" id="btnLoadBaseSchedule" type="button" title="Cargar la propuesta de horario base 2026 completo (38/38 bloques) sin topones">
-                📋 Cargar Horario Base 2026 (38/38)
+              <button class="btn btn-primary btn-sm" id="btnLoadBaseSchedule" type="button" title="Vaciar datos anteriores y rellenar con la Nómina, Jefaturas, Asistentes y Carga Horaria Oficial 2027">
+                📋 Rellenar con Carga Horaria Oficial 2027
               </button>
-              <button class="btn btn-primary btn-sm" id="btnLoad2027OfficialData" type="button" title="Cargar nómina docente, jefaturas, asistentes (A:) y Carga Horaria 2027">
-                📅 Cargar Nómina y Carga Oficial 2027
-              </button>
-              <button class="btn btn-danger-outline btn-sm" id="btnResetYearData" type="button" title="Reiniciar el tablero de horarios a cero (0/38 bloques) manteniendo cursos, asignaturas y profesores">
-                🧹 Reiniciar Todo el Año a Cero (0/38)
+              <button class="btn btn-danger-outline btn-sm" id="btnResetYearData" type="button" title="Vaciar todos los horarios y listas de ramos a cero (0/38) conservando la nómina docente 2027">
+                🧹 Vaciar Todo a Cero (0/38)
               </button>
             </div>
           </div>
@@ -908,9 +898,9 @@
               <select id="modalDirectTeacherSelect" class="form-control form-control-sm"></select>
             </div>
             <div class="form-group">
-              <label for="modalDirectCoTeacherSelect">Apoyo SEP en sala (Opcional)</label>
+              <label for="modalDirectCoTeacherSelect">Co-docente / Apoyo SEP (mismo bloque)</label>
               <select id="modalDirectCoTeacherSelect" class="form-control form-control-sm">
-                <option value="">— Sin apoyo SEP —</option>
+                <option value="">— Sin co-docente —</option>
               </select>
             </div>
             <button type="button" class="btn btn-primary btn-sm" id="btnModalDirectAssign">
@@ -1282,7 +1272,7 @@
       <form id="newSchoolYearForm">
         <div class="modal-body form-stack">
           <p class="helper-text" style="padding:0;">
-            Crea un año escolar independiente en el sistema y elige si deseas copiar la planta docente y planes de estudio desde el año actual (<strong id="newYearSourceLabel">2026</strong>).
+            Crea un año escolar independiente en el sistema y elige si deseas copiar la planta docente y planes de estudio desde el año actual (<strong id="newYearSourceLabel">2027</strong>).
           </p>
           <div class="form-group">
             <label for="inputNewSchoolYear">Nuevo Año Escolar (4 dígitos) *</label>

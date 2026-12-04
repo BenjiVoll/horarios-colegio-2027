@@ -220,22 +220,18 @@ function renderSchedulerTab() {
     const has2027Roster = state.teachers.some((t) => t.id === 't_ro' || t.id === 't_dani');
     const overloads = typeof getCargaOverloadWarnings === 'function' ? getCargaOverloadWarnings() : { hasWarnings: false, courseOverloads: [], teacherOverloads: [] };
 
-    if (is2027 && !has2027Roster) {
+    if (!has2027Roster) {
       cargaBannerEl.innerHTML = `
         <div class="carga-banner-flex">
           <div>
-            <strong>📅 Año Escolar 2027 activo:</strong> Aún tienes la plantilla anterior en memoria. Puedes cargar con 1 clic la <strong>Nómina, Jefaturas, Asistentes (A:) y Carga Horaria Oficial 2027</strong>.
+            <strong>📅 Nueva Carga Horaria 2027 disponible:</strong> Tu base en la nube aún conserva la lista anterior. Haz clic al lado para vaciar la lista antigua y rellenarla con la <strong>Carga Oficial 2027</strong>.
           </div>
           <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-xs" id="btnBannerLoad2027Plan">📥 Cargar Carga 2027 (Calendario en 0)</button>
-            <button type="button" class="btn btn-accent btn-xs" id="btnBannerLoad2027Auto">🚀 Cargar 2027 + Pre-armar Horario</button>
+            <button type="button" class="btn btn-primary btn-xs" id="btnBannerLoad2027Auto">🔄 Vaciar anterior y Rellenar Carga 2027</button>
           </div>
         </div>
       `;
       cargaBannerEl.classList.remove('hidden');
-      cargaBannerEl.querySelector('#btnBannerLoad2027Plan')?.addEventListener('click', () => {
-        if (typeof applyOfficial2027Preset === 'function') applyOfficial2027Preset(false);
-      });
       cargaBannerEl.querySelector('#btnBannerLoad2027Auto')?.addEventListener('click', () => {
         if (typeof applyOfficial2027Preset === 'function') applyOfficial2027Preset(true);
       });
@@ -299,7 +295,7 @@ function renderSchedulerTab() {
         if (code !== 'CUSTOM') {
           const existingReq = courseReqs.find((r) => normalizeTextForMatch(r.shortCode) === normalizeTextForMatch(code));
           if (existingReq) {
-            if (existingReq.teacherId && !canCourseSubjectHaveTwoTeachers(activeCourse, existingReq.subject, existingReq.shortCode)) {
+            if (existingReq.teacherId) {
               ui.brushTeacherId = existingReq.teacherId;
             }
             ui.brushCoTeacherId = existingReq.coTeacherId || '';
@@ -337,22 +333,41 @@ function renderSchedulerTab() {
       .join('');
   }
 
+  const brushPayloadPreview = getActiveBrushPayload();
+  const isCoTeach34Brush = brushPayloadPreview
+    ? canCourseSubjectHaveCoTeacher34(activeCourse, brushPayloadPreview.subject, brushPayloadPreview.shortCode)
+    : false;
+
+  const mainStepLabel = document.getElementById('brushMainTeacherStepLabel');
   const coToggleRow = document.getElementById('brushCoTeacherToggleRow');
   const coBox = document.getElementById('brushCoTeacherBox');
-  const showCoBox = Boolean(ui.brushCoTeacherId || ui.brushShowCoTeacher || ui.brushSubjectCode === 'EF');
+  const coStepLabel = document.getElementById('brushCoTeacherStepLabel');
+  const btnHideCo = document.getElementById('btnHideBrushCoTeacher');
+  const showCoBox = Boolean(ui.brushCoTeacherId || ui.brushShowCoTeacher || ui.brushSubjectCode === 'EF' || isCoTeach34Brush);
+  if (mainStepLabel) {
+    mainStepLabel.textContent = isCoTeach34Brush ? 'B. 1º Profesor(a) en el bloque:' : 'B. Elige Profesor(a):';
+  }
   if (coToggleRow && coBox) {
     coToggleRow.classList.toggle('hidden', showCoBox);
     coBox.classList.toggle('hidden', !showCoBox);
   }
+  if (coStepLabel) {
+    coStepLabel.textContent = isCoTeach34Brush
+      ? 'C. 2º Profesor(a) en el bloque (Co-docencia 3º-4º):'
+      : 'C. Co-docente / Apoyo SEP en sala:';
+  }
+  if (btnHideCo) {
+    btnHideCo.classList.toggle('hidden', isCoTeach34Brush);
+  }
 
   if (brushCoTeacherSel) {
     brushCoTeacherSel.innerHTML =
-      `<option value="">— Sin apoyo SEP en sala —</option>` +
+      `<option value="">${isCoTeach34Brush ? '— Elegir 2º profesor(a) para el bloque —' : '— Sin co-docente en este bloque —'}</option>` +
       state.teachers
         .filter((t) => !t.isMultiCourseWorkshop && t.id !== ui.brushTeacherId)
         .map((t) => {
           const hrs = getAssignedHoursForTeacher(t.id);
-          return `<option value="${t.id}" ${t.id === ui.brushCoTeacherId ? 'selected' : ''}>🤝 [${escapeHtml(
+          return `<option value="${t.id}" ${t.id === ui.brushCoTeacherId ? 'selected' : ''}>👥 [${escapeHtml(
             t.initials
           )}] ${escapeHtml(t.name)} (${hrs}h)</option>`;
         })
@@ -361,10 +376,9 @@ function renderSchedulerTab() {
 
   const brushPayload = getActiveBrushPayload();
   if (brushDualNotice && brushPayload) {
-    const isDualAllowed = canCourseSubjectHaveTwoTeachers(activeCourse, brushPayload.subject, brushPayload.shortCode);
-    if (isDualAllowed) {
+    if (isCoTeach34Brush) {
       brushDualNotice.textContent =
-        '👥 1º a 4º Básico: puedes elegir hasta 2 profesores distintos aquí y asignarles bloques separados en el calendario.';
+        '👥 Co-docencia 3º y 4º Básico: los 2 profesores seleccionados arriba quedarán juntos en el mismo bloque de Lenguaje / Matemática.';
       brushDualNotice.classList.remove('hidden');
     } else {
       brushDualNotice.classList.add('hidden');
@@ -404,38 +418,35 @@ function renderSchedulerTab() {
   }
 
   courseReqs.forEach((req) => {
-    const allowsDual = canCourseSubjectHaveTwoTeachers(activeCourse, req.subject, req.shortCode);
+    const isCoTeach34 = canCourseSubjectHaveCoTeacher34(activeCourse, req.subject, req.shortCode);
+    const coTeacher = req.coTeacherId ? state.teachers.find((t) => t.id === req.coTeacherId) : null;
     const assigned = getAssignedHoursForRequirement(req.id);
 
-    if (allowsDual) {
+    if (isCoTeach34 || coTeacher) {
       const t1 = state.teachers.find((t) => t.id === req.teacherId);
-      const t2 = req.secondTeacherId ? state.teachers.find((t) => t.id === req.secondTeacherId) : null;
-      const t1Hrs = t1 ? getAssignedHoursForRequirementAndTeacher(req.id, t1.id) : 0;
-      const t2Hrs = t2 ? getAssignedHoursForRequirementAndTeacher(req.id, t2.id) : 0;
-      const isT1Selected = ui.selectedPaletteReqId === req.id && (ui.selectedPaletteTeacherId || req.teacherId) === req.teacherId;
-      const isT2Selected = Boolean(t2 && ui.selectedPaletteReqId === req.id && ui.selectedPaletteTeacherId === t2.id);
-      const isEditingSecond = ui.paletteSecondTeacherOpenReqId === req.id;
+      const isCardSelected = ui.selectedPaletteReqId === req.id;
+      const isEditingCo = ui.paletteSecondTeacherOpenReqId === req.id;
 
       const card = document.createElement('div');
-      card.className = `palette-dual-card ${isT1Selected || isT2Selected ? 'has-active-selection' : ''}`;
+      card.className = `palette-dual-card ${isCardSelected ? 'has-active-selection' : ''}`;
 
-      const secondSelectorHtml = isEditingSecond
+      const coSelectorHtml = isEditingCo
         ? `
           <div class="palette-inline-second-box">
-            <select class="form-control form-control-sm js-second-teacher-sel">
-              <option value="">— Sin 2º profesor —</option>
+            <select class="form-control form-control-sm js-co-teacher-sel">
+              <option value="">— Sin 2º profesor en el bloque —</option>
               ${state.teachers
                 .filter((x) => !x.isMultiCourseWorkshop && x.id !== req.teacherId)
                 .map(
                   (x) =>
-                    `<option value="${x.id}" ${req.secondTeacherId === x.id ? 'selected' : ''}>[${escapeHtml(
+                    `<option value="${x.id}" ${req.coTeacherId === x.id ? 'selected' : ''}>👥 [${escapeHtml(
                       x.initials
                     )}] ${escapeHtml(x.name)} (${getAssignedHoursForTeacher(x.id)}h)</option>`
                 )
                 .join('')}
             </select>
-            <button type="button" class="btn btn-primary btn-xs js-save-second-t">OK</button>
-            <button type="button" class="btn btn-outline btn-xs js-cancel-second-t">✕</button>
+            <button type="button" class="btn btn-primary btn-xs js-save-co-t">OK</button>
+            <button type="button" class="btn btn-outline btn-xs js-cancel-co-t">✕</button>
           </div>
         `
         : '';
@@ -448,142 +459,166 @@ function renderSchedulerTab() {
       )}</span>
             <div class="palette-info">
               <div class="palette-subject">${escapeHtml(req.subject)}</div>
-              <span class="palette-dual-badge">👥 1º-4º · Hasta 2 prof.</span>
+              <span class="palette-dual-badge">${
+                isCoTeach34 ? '👥 3º-4º · 2 Prof. en el bloque' : '🤝 Co-docencia SEP'
+              }</span>
             </div>
           </div>
           <span class="palette-hours ${req.isManualPlan && assigned < req.hoursPerWeek ? 'pending' : 'done'}">${
-        req.isManualPlan ? `${assigned}/${req.hoursPerWeek}h` : `${assigned}h en horario`
+        req.isManualPlan ? `${assigned}/${req.hoursPerWeek}h` : `${assigned}h`
       }</span>
         </div>
 
         <div class="palette-dual-teachers">
-          <div class="palette-teacher-subrow">
-            <button type="button" class="palette-teacher-subbtn js-sel-t1 ${isT1Selected ? 'selected' : ''}" draggable="true" title="Haz clic para seguir ubicando bloques con este profesor">
-              <span class="palette-teacher-subbtn-left">
-                <span class="teacher-initials-badge" style="background:${t1 ? t1.color : '#64748b'}; min-width:24px; height:19px; font-size:0.66rem;">${
-        t1 ? escapeHtml(t1.initials) : '?'
-      }</span>
-                <span class="palette-teacher-subbtn-name">${t1 ? escapeHtml(t1.name) : 'Sin prof. 1'}</span>
-              </span>
-              <span class="palette-teacher-subbtn-hrs">${t1Hrs}h</span>
-            </button>
-          </div>
-
           ${
-            t2
+            coTeacher
               ? `
                 <div class="palette-teacher-subrow">
-                  <button type="button" class="palette-teacher-subbtn js-sel-t2 ${isT2Selected ? 'selected' : ''}" draggable="true" title="Haz clic para seguir ubicando bloques con el 2º profesor">
+                  <button type="button" class="palette-teacher-subbtn js-sel-with-co ${isCardSelected ? 'selected' : ''}" draggable="true" title="Haz clic para ubicar bloques con los 2 profesores juntos en la sala">
                     <span class="palette-teacher-subbtn-left">
-                      <span class="teacher-initials-badge" style="background:${t2.color}; min-width:24px; height:19px; font-size:0.66rem;">${escapeHtml(
-                  t2.initials
+                      <span class="teacher-initials-badge" style="background:${t1 ? t1.color : '#64748b'}; min-width:22px; height:19px; font-size:0.64rem;">${
+                  t1 ? escapeHtml(t1.initials) : '?'
+                }</span>
+                      <span style="font-size:0.72rem; color:#0f766e; font-weight:800;">+</span>
+                      <span class="teacher-initials-badge" style="background:${coTeacher.color}; min-width:22px; height:19px; font-size:0.64rem;">${escapeHtml(
+                  coTeacher.initials
                 )}</span>
-                      <span class="palette-teacher-subbtn-name">${escapeHtml(t2.name)}</span>
+                      <span class="palette-teacher-subbtn-name">${t1 ? escapeHtml(t1.name.split(' ')[0]) : ''} + ${escapeHtml(
+                  coTeacher.name.split(' ')[0]
+                )}</span>
                     </span>
-                    <span class="palette-teacher-subbtn-hrs">${t2Hrs}h</span>
+                    <span class="palette-teacher-subbtn-hrs">${assigned}h</span>
                   </button>
-                  <button type="button" class="btn btn-outline btn-xs js-open-second-t" title="Cambiar o quitar el 2º profesor">✏️</button>
+                  <button type="button" class="btn btn-outline btn-xs js-open-co-t" title="Cambiar o quitar el 2º profesor del bloque">✏️</button>
                 </div>
               `
-              : !isEditingSecond
-              ? `<button type="button" class="palette-add-second-btn js-open-second-t">+ Agregar 2º Profesor en este ramo</button>`
-              : ''
+              : `
+                <div class="palette-teacher-subrow">
+                  <button type="button" class="palette-teacher-subbtn js-sel-solo ${isCardSelected ? 'selected' : ''}" draggable="true" title="Haz clic para ubicar bloques en el horario">
+                    <span class="palette-teacher-subbtn-left">
+                      <span class="teacher-initials-badge" style="background:${t1 ? t1.color : '#64748b'}; min-width:24px; height:19px; font-size:0.66rem;">${
+                  t1 ? escapeHtml(t1.initials) : '?'
+                }</span>
+                      <span class="palette-teacher-subbtn-name">${t1 ? escapeHtml(t1.name) : 'Sin prof. 1'}</span>
+                    </span>
+                    <span class="palette-teacher-subbtn-hrs">${assigned}h</span>
+                  </button>
+                </div>
+                ${
+                  !isEditingCo
+                    ? `<button type="button" class="palette-add-second-btn js-open-co-t">+ 👥 Asignar 2º Profesor en el bloque (Co-docencia)</button>`
+                    : ''
+                }
+              `
           }
-          ${secondSelectorHtml}
+          ${coSelectorHtml}
         </div>
       `;
 
-      const btnT1 = card.querySelector('.js-sel-t1');
-      if (btnT1 && t1) {
-        btnT1.addEventListener('click', () => {
-          if (isT1Selected) {
+      const btnWithCo = card.querySelector('.js-sel-with-co');
+      if (btnWithCo && t1 && coTeacher) {
+        btnWithCo.addEventListener('click', () => {
+          if (isCardSelected) {
             ui.selectedPaletteReqId = null;
             ui.selectedPaletteTeacherId = null;
           } else {
             ui.selectedPaletteReqId = req.id;
             ui.selectedPaletteTeacherId = t1.id;
+            ui.selectedPaletteCoMode = 'WITH_CO';
             ui.brushSubjectCode = req.shortCode;
             ui.brushTeacherId = t1.id;
+            ui.brushCoTeacherId = coTeacher.id;
           }
           ui.swapSourceSlot = null;
           renderSchedulerTab();
         });
-        btnT1.addEventListener('dragstart', (e) => {
+        btnWithCo.addEventListener('dragstart', (e) => {
           e.dataTransfer.setData(
             'text/plain',
-            JSON.stringify({ type: 'PALETTE_REQ', reqId: req.id, teacherId: t1.id })
+            JSON.stringify({ type: 'PALETTE_REQ', reqId: req.id, teacherId: t1.id, coTeacherId: coTeacher.id })
           );
           ui.selectedPaletteReqId = req.id;
           ui.selectedPaletteTeacherId = t1.id;
+          ui.selectedPaletteCoMode = 'WITH_CO';
           setTimeout(() => renderCourseCalendarGrid(), 10);
         });
       }
 
-      const btnT2 = card.querySelector('.js-sel-t2');
-      if (btnT2 && t2) {
-        btnT2.addEventListener('click', () => {
-          if (isT2Selected) {
+      const btnSolo = card.querySelector('.js-sel-solo');
+      if (btnSolo && t1) {
+        btnSolo.addEventListener('click', () => {
+          if (isCardSelected) {
             ui.selectedPaletteReqId = null;
             ui.selectedPaletteTeacherId = null;
           } else {
             ui.selectedPaletteReqId = req.id;
-            ui.selectedPaletteTeacherId = t2.id;
+            ui.selectedPaletteTeacherId = t1.id;
+            ui.selectedPaletteCoMode = 'SOLO';
             ui.brushSubjectCode = req.shortCode;
-            ui.brushTeacherId = t2.id;
+            ui.brushTeacherId = t1.id;
+            ui.brushCoTeacherId = '';
           }
           ui.swapSourceSlot = null;
           renderSchedulerTab();
         });
-        btnT2.addEventListener('dragstart', (e) => {
+        btnSolo.addEventListener('dragstart', (e) => {
           e.dataTransfer.setData(
             'text/plain',
-            JSON.stringify({ type: 'PALETTE_REQ', reqId: req.id, teacherId: t2.id })
+            JSON.stringify({ type: 'PALETTE_REQ', reqId: req.id, teacherId: t1.id, coTeacherId: null })
           );
           ui.selectedPaletteReqId = req.id;
-          ui.selectedPaletteTeacherId = t2.id;
+          ui.selectedPaletteTeacherId = t1.id;
+          ui.selectedPaletteCoMode = 'SOLO';
           setTimeout(() => renderCourseCalendarGrid(), 10);
         });
       }
 
-      const btnOpenSecond = card.querySelector('.js-open-second-t');
-      if (btnOpenSecond) {
-        btnOpenSecond.addEventListener('click', (e) => {
+      const btnOpenCo = card.querySelector('.js-open-co-t');
+      if (btnOpenCo) {
+        btnOpenCo.addEventListener('click', (e) => {
           e.stopPropagation();
           ui.paletteSecondTeacherOpenReqId = ui.paletteSecondTeacherOpenReqId === req.id ? null : req.id;
           renderSchedulerTab();
         });
       }
 
-      const btnSaveSecond = card.querySelector('.js-save-second-t');
-      if (btnSaveSecond) {
-        btnSaveSecond.addEventListener('click', (e) => {
+      const btnSaveCo = card.querySelector('.js-save-co-t');
+      if (btnSaveCo) {
+        btnSaveCo.addEventListener('click', (e) => {
           e.stopPropagation();
-          const selEl = card.querySelector('.js-second-teacher-sel');
+          const selEl = card.querySelector('.js-co-teacher-sel');
           const chosenId = selEl ? selEl.value : '';
-          if (setRequirementSecondTeacherQuick(req.id, chosenId)) {
+          const res = setRequirementCoTeacherQuick(req.id, chosenId, true);
+          if (res.ok) {
             ui.paletteSecondTeacherOpenReqId = null;
             if (chosenId) {
               ui.selectedPaletteReqId = req.id;
-              ui.selectedPaletteTeacherId = chosenId;
+              ui.selectedPaletteTeacherId = req.teacherId;
+              ui.selectedPaletteCoMode = 'WITH_CO';
               ui.brushSubjectCode = req.shortCode;
-              ui.brushTeacherId = chosenId;
+              ui.brushTeacherId = req.teacherId;
+              ui.brushCoTeacherId = chosenId;
               const chosenT = state.teachers.find((x) => x.id === chosenId);
+              const skipNote = res.skipped > 0 ? ` (${res.skipped} bloque(s) tenían topón y quedaron solo con titular)` : '';
               showToast(
-                `👥 ${chosenT ? chosenT.name : '2º profesor'} listo en ${req.subject}. Haz clic en los bloques del calendario para asignarle sus horas.`,
+                `🤝 Co-docencia activada con ${chosenT ? chosenT.name : 'docente'} en ${req.subject}${
+                  res.applied > 0 ? ` (${res.applied} bloque(s) actualizados en sala)` : ''
+                }${skipNote}.`,
                 'success'
               );
             } else {
-              if (ui.selectedPaletteReqId === req.id) ui.selectedPaletteTeacherId = req.teacherId;
-              showToast(`Se quitó el 2º profesor de ${req.subject}.`, 'info');
+              ui.selectedPaletteCoMode = 'SOLO';
+              ui.brushCoTeacherId = '';
+              showToast(`Se quitó el co-docente de ${req.subject}.`, 'info');
             }
             renderAll();
           }
         });
       }
 
-      const btnCancelSecond = card.querySelector('.js-cancel-second-t');
-      if (btnCancelSecond) {
-        btnCancelSecond.addEventListener('click', (e) => {
+      const btnCancelCo = card.querySelector('.js-cancel-co-t');
+      if (btnCancelCo) {
+        btnCancelCo.addEventListener('click', (e) => {
           e.stopPropagation();
           ui.paletteSecondTeacherOpenReqId = null;
           renderSchedulerTab();
@@ -595,7 +630,6 @@ function renderSchedulerTab() {
     }
 
     const teacher = state.teachers.find((t) => t.id === req.teacherId);
-    const coTeacher = req.coTeacherId ? state.teachers.find((t) => t.id === req.coTeacherId) : null;
     const isSelected = ui.selectedPaletteReqId === req.id;
     const color = teacher ? teacher.color : '#64748b';
     const initials = teacher ? teacher.initials : '—';
@@ -814,7 +848,9 @@ function renderCourseCalendarGrid() {
   const selectedPaletteCoTeacherId = isBrushMode
     ? activeBrush?.coTeacherId || null
     : selectedReq
-    ? selectedReq.coTeacherId || null
+    ? ui.selectedPaletteCoMode === 'SOLO'
+      ? null
+      : selectedReq.coTeacherId || null
     : null;
 
   state.periods.forEach((period) => {
@@ -921,7 +957,7 @@ function renderCourseCalendarGrid() {
             : '';
 
         const coTeacherBadge = coTeacher
-          ? `<div class="block-coteacher">🤝 ${escapeHtml(coTeacher.name)} (${escapeHtml(coTeacher.initials)})</div>`
+          ? `<div class="block-coteacher">👨‍🏫 + ${escapeHtml(coTeacher.name)} (${escapeHtml(coTeacher.initials)})</div>`
           : '';
 
         const roomBadge = currentAssignment.room
@@ -1018,7 +1054,8 @@ function renderCourseCalendarGrid() {
               period.id,
               payload.reqId,
               false,
-              payload.teacherId || null
+              payload.teacherId || null,
+              payload.coTeacherId !== undefined ? payload.coTeacherId : undefined
             );
             renderAll();
           } else if (payload.type === 'SWAP_SLOT') {
@@ -1126,7 +1163,8 @@ function handleCourseCellClick(courseId, dayIndex, periodId) {
       periodId,
       ui.selectedPaletteReqId,
       false,
-      ui.selectedPaletteTeacherId || null
+      ui.selectedPaletteTeacherId || null,
+      ui.selectedPaletteCoMode === 'SOLO' ? null : undefined
     );
     if (ok) renderAll();
     return;
@@ -1153,19 +1191,14 @@ function populateDirectModalTeachers() {
 
   const subjName = req ? req.subject : selectedVal;
   const subjCode = req ? req.shortCode : '';
-  const allowsDual = canCourseSubjectHaveTwoTeachers(course || courseId, subjName, subjCode);
+  const isCoTeach34 = canCourseSubjectHaveCoTeacher34(course || courseId, subjName, subjCode);
 
   if (dualHintEl) {
-    if (allowsDual) {
-      const existingTeachers = req
-        ? getRequirementTeacherIds(req)
-            .map((tid) => state.teachers.find((x) => x.id === tid)?.name)
-            .filter(Boolean)
-        : [];
-      dualHintEl.textContent =
-        existingTeachers.length > 0
-          ? `👥 1º a 4º Básico: admite hasta 2 profesores en bloques separados (actuales: ${existingTeachers.join(' / ')}).`
-          : '👥 1º a 4º Básico: puedes asignar hasta 2 profesores distintos repartiendo los bloques de este ramo.';
+    if (isCoTeach34) {
+      const currentCo = req && req.coTeacherId ? state.teachers.find((x) => x.id === req.coTeacherId) : null;
+      dualHintEl.textContent = currentCo
+        ? `🤝 3º y 4º Básico (Co-docencia): ${currentCo.name} está configurado(a) como co-docente en sala para este ramo.`
+        : '🤝 3º y 4º Básico (Co-docencia): puedes seleccionar un Co-docente arriba para que entre en el mismo bloque con el titular.';
       dualHintEl.classList.remove('hidden');
     } else {
       dualHintEl.classList.add('hidden');
@@ -1303,28 +1336,27 @@ function openQuickAssignModal(courseId, dayIndex, periodId) {
   document.getElementById('btnModalClearCell').classList.toggle('hidden', !currentAssignment);
 
   courseReqs.forEach((req) => {
-    const teacherIds = getRequirementTeacherIds(req);
+    const teacher = state.teachers.find((t) => t.id === req.teacherId);
+    if (!teacher) return;
     const coTeacher = req.coTeacherId ? state.teachers.find((t) => t.id === req.coTeacherId) : null;
+    const isCoTeach34 = canCourseSubjectHaveCoTeacher34(course || courseId, req.subject, req.shortCode);
     const totalReqAssigned = getAssignedHoursForRequirement(req.id, currentKey);
-    const isDual = teacherIds.length > 1;
+    const totalTeacherSchoolHrs = getAssignedHoursForTeacher(teacher.id, currentKey);
+    const conflict = findTeacherConflict(teacher.id, dayIndex, periodId, courseId);
+    const unavailable = isTeacherUnavailable(teacher.id, dayIndex, periodId);
 
-    teacherIds.forEach((tid, idx) => {
-      const teacher = state.teachers.find((t) => t.id === tid);
-      if (!teacher) return;
-      const teacherAssignedInReq = getAssignedHoursForRequirementAndTeacher(req.id, tid, currentKey);
-      const totalTeacherSchoolHrs = getAssignedHoursForTeacher(tid, currentKey);
-      const conflict = findTeacherConflict(tid, dayIndex, periodId, courseId);
-      const unavailable = isTeacherUnavailable(tid, dayIndex, periodId);
-      const coConflict = coTeacher ? findTeacherConflict(coTeacher.id, dayIndex, periodId, courseId) : null;
-      const coUnavailable = coTeacher ? isTeacherUnavailable(coTeacher.id, dayIndex, periodId) : false;
+    const variants = coTeacher && isCoTeach34 ? [true, false] : [Boolean(coTeacher)];
+
+    variants.forEach((useCo) => {
+      const activeCo = useCo ? coTeacher : null;
+      const coConflict = activeCo ? findTeacherConflict(activeCo.id, dayIndex, periodId, courseId) : null;
+      const coUnavailable = activeCo ? isTeacherUnavailable(activeCo.id, dayIndex, periodId) : false;
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'modal-option-btn';
 
-      let statusLabel = isDual
-        ? `${teacherAssignedInReq}h este prof. · Ramo ${totalReqAssigned}/${req.hoursPerWeek}h`
-        : `${totalReqAssigned}/${req.hoursPerWeek}h en curso · Total prof: ${totalTeacherSchoolHrs}h`;
+      let statusLabel = `${totalReqAssigned}/${req.hoursPerWeek}h en curso · Titular: ${totalTeacherSchoolHrs}h`;
       let badgeClass = 'badge-ok';
       let disabled = false;
 
@@ -1339,11 +1371,11 @@ function openQuickAssignModal(courseId, dayIndex, periodId) {
         disabled = true;
       } else if (coConflict) {
         const otherCourse = state.courses.find((c) => c.id === coConflict.courseId);
-        statusLabel = `⛔ Topón SEP (${coTeacher.initials}) en ${otherCourse ? otherCourse.short || otherCourse.name : 'otro curso'}`;
+        statusLabel = `⛔ Topón Co-docente (${activeCo.initials}) en ${otherCourse ? otherCourse.short || otherCourse.name : 'otro curso'}`;
         badgeClass = 'badge-danger';
         disabled = true;
       } else if (coUnavailable) {
-        statusLabel = `🔒 Apoyo SEP (${coTeacher.initials}) No Disponible`;
+        statusLabel = `🔒 Co-docente (${activeCo.initials}) No Disponible`;
         badgeClass = 'badge-danger';
         disabled = true;
       }
@@ -1353,21 +1385,25 @@ function openQuickAssignModal(courseId, dayIndex, periodId) {
         <div>
           <div style="font-weight:700; font-size:0.86rem;">
             [${escapeHtml(req.shortCode || '')}] ${escapeHtml(req.subject)}
-            ${isDual ? `<span class="palette-dual-badge" style="margin-left:4px;">Prof. ${idx + 1}</span>` : ''}
+            ${
+              coTeacher && isCoTeach34
+                ? `<span class="palette-dual-badge" style="margin-left:4px;">${useCo ? '🤝 Con Co-docencia' : 'Solo Titular'}</span>`
+                : ''
+            }
           </div>
           <div style="font-size:0.76rem; color:#475569; display:flex; align-items:center; gap:0.35rem; margin-top:2px; flex-wrap:wrap;">
             <span class="teacher-initials-badge" style="background:${teacher.color}; min-width:22px; height:18px; font-size:0.65rem;">${escapeHtml(
         teacher.initials
       )}</span>
             <span>${escapeHtml(teacher.name)} (${totalTeacherSchoolHrs}h)</span>
-            ${coTeacher ? `<span style="color:#0f766e; font-weight:700;">+ 🤝 ${escapeHtml(coTeacher.name)}</span>` : ''}
+            ${activeCo ? `<span style="color:#0f766e; font-weight:700;">+ 🤝 ${escapeHtml(activeCo.name)}</span>` : ''}
           </div>
         </div>
         <span class="badge-pill ${badgeClass}">${escapeHtml(statusLabel)}</span>
       `;
 
       btn.addEventListener('click', () => {
-        if (assignRequirementToSlot(courseId, dayIndex, periodId, req.id, false, tid)) {
+        if (assignRequirementToSlot(courseId, dayIndex, periodId, req.id, false, teacher.id, activeCo ? activeCo.id : null)) {
           closeQuickAssignModal();
           renderAll();
         }
@@ -2140,7 +2176,7 @@ function populateTeacherSlotModalSubjects() {
     seenNorm.add(normalizeTextForMatch(r.subject));
     const opt = document.createElement('option');
     opt.value = r.id;
-    const isMine = r.teacherId === teacherId || r.secondTeacherId === teacherId;
+    const isMine = r.teacherId === teacherId || r.coTeacherId === teacherId;
     opt.textContent = `[${r.shortCode || ''}] ${r.subject}${isMine ? ' ★ (Su ramo)' : ''}`;
     if (!preferredFound && isMine) {
       opt.selected = true;
@@ -2158,14 +2194,30 @@ function populateTeacherSlotModalSubjects() {
     subjSel.appendChild(opt);
   });
 
+  const { dayIndex, periodId } = ui.teacherViewModalSlot;
+  const existingInCourse = state.assignments[slotKey(courseId, dayIndex, periodId)];
+  if (existingInCourse && existingInCourse.reqId && !preferredFound) {
+    subjSel.value = existingInCourse.reqId;
+  }
+
   const updateNotice = () => {
     if (!dualNotice) return;
     const val = subjSel.value;
     const reqObj = state.requirements.find((r) => r.id === val && r.courseId === courseId);
     const sName = reqObj ? reqObj.subject : val;
     const sCode = reqObj ? reqObj.shortCode : '';
-    if (canCourseSubjectHaveTwoTeachers(course || courseId, sName, sCode)) {
-      dualNotice.textContent = '👥 Curso de 1º a 4º Básico: Lenguaje y Matemática permiten hasta 2 profesores en bloques separados.';
+    if (
+      existingInCourse &&
+      existingInCourse.teacherId !== teacherId &&
+      reqObj &&
+      existingInCourse.reqId === reqObj.id &&
+      (canCourseSubjectHaveCoTeacher34(course || courseId, sName, sCode) || sCode === 'EF')
+    ) {
+      const mainT = state.teachers.find((x) => x.id === existingInCourse.teacherId);
+      dualNotice.textContent = `🤝 Este bloque ya tiene a ${mainT ? mainT.name : 'otro docente'} en ${sName}. Al confirmar, este profesor entrará en CO-DOCENCIA en el mismo bloque.`;
+      dualNotice.classList.remove('hidden');
+    } else if (canCourseSubjectHaveCoTeacher34(course || courseId, sName, sCode)) {
+      dualNotice.textContent = '🤝 Curso de 3º a 4º Básico: Lenguaje y Matemática permiten Co-docencia (2 profesores juntos en el mismo bloque).';
       dualNotice.classList.remove('hidden');
     } else {
       dualNotice.classList.add('hidden');
@@ -2187,7 +2239,7 @@ function openTeacherSlotAssignModal(teacherId, dayIndex, periodId) {
 
   document.getElementById('teacherSlotModalTitle').textContent = `Ubicar a ${teacher.name} — ${dayName} (${period.label})`;
   document.getElementById('teacherSlotModalSubtitle').textContent =
-    'Selecciona en qué curso y qué asignatura impartirá este docente en este bloque horario:';
+    'Selecciona en qué curso y qué asignatura impartirá (o apoyará en co-docencia) en este bloque horario:';
 
   courseSel.innerHTML = '';
   let hasFreeCourseSelected = false;
@@ -2198,7 +2250,12 @@ function openTeacherSlotAssignModal(teacherId, dayIndex, periodId) {
     opt.value = c.id;
     if (existing) {
       const otherT = state.teachers.find((x) => x.id === existing.teacherId);
-      opt.textContent = `🔄 ${c.name} — Ocupado con ${existing.shortCode || existing.subject} (${otherT ? otherT.initials : ''}) [Reemplazar]`;
+      const canCoJoin =
+        existing.teacherId !== teacherId &&
+        (canCourseSubjectHaveCoTeacher34(c, existing.subject, existing.shortCode) || existing.shortCode === 'EF');
+      opt.textContent = canCoJoin
+        ? `🤝 ${c.name} — ${existing.shortCode || existing.subject} con ${otherT ? otherT.initials : ''} [Entrar en Co-docencia]`
+        : `🔄 ${c.name} — Ocupado con ${existing.shortCode || existing.subject} (${otherT ? otherT.initials : ''}) [Reemplazar]`;
     } else {
       opt.textContent = `✅ ${c.name} — Bloque Libre`;
       if (!hasFreeCourseSelected) {
@@ -2572,37 +2629,15 @@ function openTeacherDetailModal(teacherId) {
 }
 
 function syncSecondTeacherFieldVisibility() {
-  const groupEl = document.getElementById('reqSecondTeacherGroup');
-  const selectEl = document.getElementById('reqSecondTeacherSelect');
-  const labelEl = document.getElementById('reqSecondTeacherLabel');
-  const gridEl = document.querySelector('#requirementForm .req-form-grid');
-  if (!groupEl || !selectEl) return;
-
+  const labelEl = document.getElementById('reqCoTeacherLabel');
+  if (!labelEl) return;
   const selectedCourse = state.courses.find((c) => c.id === ui.selectedPlanCourseId);
-  const firstCycle = isFirstCycleCourse(selectedCourse || ui.selectedPlanCourseId);
-
-  if (!firstCycle) {
-    groupEl.classList.add('hidden');
-    if (gridEl) gridEl.classList.remove('has-second-teacher');
-    selectEl.value = '';
-    selectEl.disabled = true;
-    return;
-  }
-
-  groupEl.classList.remove('hidden');
-  if (gridEl) gridEl.classList.add('has-second-teacher');
-
   const subjVal = document.getElementById('reqSubjectInput')?.value || '';
   const codeVal = document.getElementById('reqShortCodeInput')?.value || '';
-  const canUseSecond = isLenguajeOrMatematica(subjVal, codeVal);
-
-  if (canUseSecond) {
-    selectEl.disabled = false;
-    if (labelEl) labelEl.textContent = '2º Profesor (1º a 4º Leng/Mat)';
+  if (canCourseSubjectHaveCoTeacher34(selectedCourse || ui.selectedPlanCourseId, subjVal, codeVal)) {
+    labelEl.textContent = '🤝 Co-docente en Sala (3º-4º Lenguaje/Matemática)';
   } else {
-    selectEl.value = '';
-    selectEl.disabled = true;
-    if (labelEl) labelEl.textContent = '2º Prof. (Solo Leng/Mat)';
+    labelEl.textContent = 'Co-docente / Apoyo SEP en Sala (Opcional)';
   }
 }
 
@@ -2683,24 +2718,11 @@ function renderCoursesManagementTab() {
     teacherSelect.value = prevT1;
   }
 
-  const secondTeacherSelect = document.getElementById('reqSecondTeacherSelect');
-  if (secondTeacherSelect) {
-    const prevT2 = secondTeacherSelect.value;
-    secondTeacherSelect.innerHTML =
-      `<option value="">— Sin 2º profesor —</option>` +
-      state.teachers
-        .filter((t) => !t.isMultiCourseWorkshop)
-        .map((t) => `<option value="${t.id}">[${escapeHtml(t.initials)}] ${escapeHtml(t.name)}</option>`)
-        .join('');
-    if (prevT2 && state.teachers.some((t) => t.id === prevT2)) {
-      secondTeacherSelect.value = prevT2;
-    }
-  }
   const coTeacherSelect = document.getElementById('reqCoTeacherSelect');
   if (coTeacherSelect) {
     const prevCo = coTeacherSelect.value;
     coTeacherSelect.innerHTML =
-      `<option value="">— Sin co-docente SEP —</option>` +
+      `<option value="">— Sin co-docente en sala —</option>` +
       state.teachers
         .filter((t) => !t.isMultiCourseWorkshop)
         .map((t) => `<option value="${t.id}">🤝 [${escapeHtml(t.initials)}] ${escapeHtml(t.name)}</option>`)
@@ -2797,12 +2819,10 @@ function renderCoursesManagementTab() {
 
   reqs.forEach((r) => {
     const teacher1 = state.teachers.find((t) => t.id === r.teacherId);
-    const teacher2 = r.secondTeacherId ? state.teachers.find((t) => t.id === r.secondTeacherId) : null;
     const coTeacher = r.coTeacherId ? state.teachers.find((t) => t.id === r.coTeacherId) : null;
     const assigned = getAssignedHoursForRequirement(r.id);
-    const t1Assigned = teacher1 ? getAssignedHoursForRequirementAndTeacher(r.id, teacher1.id) : 0;
-    const t2Assigned = teacher2 ? getAssignedHoursForRequirementAndTeacher(r.id, teacher2.id) : 0;
-    const allowsDual = canCourseSubjectHaveTwoTeachers(selectedCourse || r.courseId, r.subject, r.shortCode);
+    const coAssigned = coTeacher ? getAssignedCoTeacherHoursForRequirement(r.id, coTeacher.id) : 0;
+    const isCoTeach34 = canCourseSubjectHaveCoTeacher34(selectedCourse || r.courseId, r.subject, r.shortCode);
     const chrono = ((assigned * 45) / 60).toFixed(2);
     const fixedDayLabel =
       r.fixedDayIndex !== undefined && r.fixedDayIndex !== null && r.fixedDayIndex !== ''
@@ -2815,28 +2835,18 @@ function renderCoursesManagementTab() {
           <span class="teacher-initials-badge" style="background:${teacher1 ? teacher1.color : '#64748b'}">${
       teacher1 ? escapeHtml(teacher1.initials) : '?'
     }</span>
-          <span>${teacher1 ? escapeHtml(teacher1.name) : 'Sin profesor'}${
-      teacher2 ? ` <small style="color:#64748b;">(${t1Assigned}h)</small>` : ''
-    }</span>
+          <span>${teacher1 ? escapeHtml(teacher1.name) : 'Sin profesor'}</span>
         </div>
-        ${
-          teacher2
-            ? `<div class="teacher-Row-Name">
-                 <span class="teacher-initials-badge" style="background:${teacher2.color}">${escapeHtml(teacher2.initials)}</span>
-                 <span>${escapeHtml(teacher2.name)} <small style="color:#64748b;">(${t2Assigned}h)</small></span>
-               </div>`
-            : allowsDual
-            ? `<small style="color:#2563eb; font-weight:600;">👥 Admite 2º profesor (1º-4º)</small>`
-            : ''
-        }
         ${
           coTeacher
             ? `<div class="teacher-Row-Name" style="font-size:0.78rem; color:#0f766e;">
                  <span class="teacher-initials-badge" style="background:${coTeacher.color}; min-width:24px; height:18px; font-size:0.64rem;">${escapeHtml(
                 coTeacher.initials
               )}</span>
-                 <span>🤝 Apoyo SEP: ${escapeHtml(coTeacher.name)}</span>
+                 <span>🤝 Co-docente: ${escapeHtml(coTeacher.name)} <small>(${coAssigned}h en sala)</small></span>
                </div>`
+            : isCoTeach34
+            ? `<small style="color:#0f766e; font-weight:600;">🤝 Admite Co-docente en sala (3º-4º)</small>`
             : ''
         }
       </div>
@@ -3029,32 +3039,26 @@ function resetRequirementForm() {
  * Carga la Nómina, Jefaturas, Asistentes (A:) y Carga Horaria Oficial 2027 en el año 2027
  * y opcionalmente autocompleta los bloques sin topones hasta el límite de la jornada (38 bloques).
  */
-function applyOfficial2027Preset(autoFillAfter = false) {
-  if (typeof getInstitutional2027Data !== 'function') return;
+async function applyOfficial2027Preset(autoFillAfter = true) {
+  if (typeof getInstitutionalBaseData !== 'function') return;
   const confirmMsg = autoFillAfter
-    ? '¿Cargar la Nómina, Jefaturas, Asistentes y Carga Horaria Oficial 2027 y pre-armar automáticamente el horario sin topones?'
-    : '¿Cargar la Nómina, Jefaturas, Asistentes (A:) y Carga Horaria Oficial 2027 dejando el calendario en 0 bloques listo para armar?';
+    ? '¿Vaciar la lista anterior y rellenar todo con la Nómina, Jefaturas, Asistentes y Carga Horaria Oficial 2027?'
+    : '¿Vaciar la lista anterior y cargar la Nómina y Carga Oficial 2027 con el calendario en 0 bloques?';
   if (!confirm(confirmMsg)) return;
 
   pushUndoSnapshot();
-  ensureYearInList('2027');
-  currentSchoolYear = '2027';
-  localStorage.setItem(ACTIVE_YEAR_KEY, '2027');
+  ensureYearInList(currentSchoolYear || '2027');
   renderSchoolYearSelector();
 
-  state = getInstitutional2027Data(true);
+  state = getInstitutionalBaseData(Boolean(autoFillAfter), true);
   state.updatedAt = Date.now();
   state.clientId = CLIENT_SESSION_ID;
   ui.selectedPaletteReqId = null;
   ui.selectedPaletteTeacherId = null;
   ui.swapSourceSlot = null;
 
-  if (autoFillAfter) {
-    autoScheduleAllCourses(false);
-  }
-
   try {
-    localStorage.setItem(getStorageKeyForYear('2027'), JSON.stringify(state));
+    localStorage.setItem(getStorageKeyForYear(currentSchoolYear), JSON.stringify(state));
   } catch (err) {
     console.error(err);
   }
@@ -3063,17 +3067,20 @@ function applyOfficial2027Preset(autoFillAfter = false) {
   switchTab('tab-calendario');
   renderAll(true);
 
-  if (autoFillAfter) {
-    showToast(
-      '🚀 Carga 2027 pre-armada con 0 topones (1º-4º al 100%, 5º-8º hasta el tope semanal de 38 bloques). Presiona "💾 Guardar Cambios" para subir a la nube.',
-      'success'
-    );
-  } else {
-    showToast(
-      '📅 Nómina, Jefaturas, Asistentes y Carga 2027 cargadas. Ubica los bloques en el calendario o presiona "🚀 Autocompletar".',
-      'success'
-    );
+  if (isAuthenticated() && getActiveFirebaseUrl()) {
+    const ok = await pushStateToCloud(currentSchoolYear);
+    if (ok) {
+      hasUnsavedChanges = false;
+      updateSaveButtonUI();
+      showToast('🚀 Lista anterior reemplazada y Carga Oficial 2027 guardada en la nube con 0 topones.', 'success');
+      return;
+    }
   }
+
+  showToast(
+    '🚀 Lista anterior vaciada y rellenada con la Carga Oficial 2027 (0 topones). Presiona "💾 Guardar Cambios" para subir a la nube.',
+    'success'
+  );
 }
 
 /* --------------------------------------------------------------------------

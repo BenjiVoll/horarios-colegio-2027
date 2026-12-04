@@ -11,9 +11,9 @@ const FIREBASE_API_KEY_STORAGE_KEY = 'eduhorario_firebase_api_key_v1';
 const AUTH_SESSION_STORAGE_KEY = 'eduhorario_auth_session_v1';
 const SESSION_INACTIVITY_LIMIT_MS = 60 * 60 * 1000; // 60 minutos de inactividad máxima
 
-const ACTIVE_YEAR_KEY = 'eduhorario_active_school_year_v4';
-const AVAILABLE_YEARS_KEY = 'eduhorario_available_years_v1';
-const STORAGE_PREFIX = 'eduhorario_school_data_v4_';
+const ACTIVE_YEAR_KEY = 'eduhorario_active_school_year_v5';
+const AVAILABLE_YEARS_KEY = 'eduhorario_available_years_v2';
+const STORAGE_PREFIX = 'eduhorario_school_data_v5_';
 const CLIENT_SESSION_ID = 'client_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
 
 let authSession = null;
@@ -45,8 +45,8 @@ const SUBJECTS_CATALOG = [
   { shortCode: 'PIE', subject: 'PIE COORDINACIÓN' }
 ];
 
-let currentSchoolYear = '2026';
-let availableSchoolYears = ['2026', '2027'];
+let currentSchoolYear = '2027';
+let availableSchoolYears = ['2027'];
 let lastSyncedUpdatedAt = 0;
 let undoStack = [];
 let redoStack = [];
@@ -72,6 +72,7 @@ let ui = {
   selectedPlanCourseId: null,
   selectedPaletteReqId: null, // null | 'ERASER' | 'SWAP' | 'BRUSH'
   selectedPaletteTeacherId: null,
+  selectedPaletteCoMode: 'WITH_CO', // 'WITH_CO' | 'SOLO'
   brushSubjectCode: 'LENG', // Código del catálogo o 'CUSTOM'
   brushCustomSubject: '',
   brushCustomShortCode: '',
@@ -143,7 +144,7 @@ function loadAvailableSchoolYears() {
   } catch (e) {
     console.error('Error al cargar lista de años escolares:', e);
   }
-  availableSchoolYears = ['2026', '2027'];
+  availableSchoolYears = ['2027'];
   return availableSchoolYears;
 }
 

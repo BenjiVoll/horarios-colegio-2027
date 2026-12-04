@@ -4,18 +4,18 @@ Bienvenido(a) al **Sistema de Gestión de Horarios Escolares** de **Christian Co
 
 ---
 
-## 1. Asignación Directa en el Calendario y 2 Profesores en 1º a 4º Básico
+## 1. Asignación Directa en el Calendario y Co-docencia en 3º y 4º Básico
 El sistema está diseñado para el flujo de trabajo de Dirección y UTP: **colocar primero a los profesores directamente en el calendario y revisar después cuántas horas tiene cada uno**, bloqueando únicamente topones reales de horario:
 
 1. **Asignación libre en cualquier vista (`🗓️ Horario por Curso`, `📊 Panorama General` o `👨‍🏫 Horario por Profesor`)**:
    - **Clic directo en celda**: Toca cualquier bloque del calendario y elige libremente **Asignatura + Profesor disponible** (sin bloqueos por topes previos de horas).
    - **Desde el Horario por Profesor**: Entra a **`👨‍🏫 Horario por Profesor`**, toca cualquier bloque libre y elige el **Curso + Asignatura**, o activa el selector rápido superior para pintar varios bloques seguidos.
    - **Con la paleta lateral / arrastrar**: Selecciona o arrastra un ramo/profesor desde la columna izquierda hacia el calendario.
-2. **2 Profesores en Lenguaje y Matemática (1º a 4º Básico — en bloques separados)**:
-   - En los cursos de **1º a 4º Básico**, las asignaturas de **Lenguaje** y **Matemática** permiten asignar hasta **2 profesores distintos por curso**, repartiendo los bloques entre ambos.
-   - Puedes habilitar el **2º Profesor** directamente desde el botón **`+ Agregar 2º Profesor`** en la paleta del curso, eligiendo al docente directo al tocar una celda del calendario, o desde **`📚 Plan de Estudio`**.
-3. **Co-docencia / Apoyo SEP en Sala (mismo bloque) y Asistente de Aula (`A:`)**:
-   - En asignaturas con apoyo en sala (como **Educación Física: Francisco / DANI SEP**), puedes seleccionar un **Apoyo SEP en sala** tanto en el pincel lateral como al tocar una celda o en **`📚 Plan de Estudio`**. El sistema valida que ninguno de los dos tenga topón en esa hora y suma las horas a ambos docentes.
+2. **Co-docencia en Lenguaje y Matemática (3º y 4º Básico — en el mismo bloque)**:
+   - En **3º y 4º Básico**, las asignaturas de **Lenguaje** y **Matemática** permiten asignar un **Co-docente en sala** junto al profesor titular en el mismo bloque (ya sea en todas las horas del ramo o solo en algunos bloques).
+   - Puedes activarlo directamente desde **`+ 🤝 Asignar Co-docente en sala`** en la paleta del curso, eligiendo el co-docente en el pincel/celda, desde **`👨‍🏫 Horario por Profesor`** o desde **`📚 Plan de Estudio`**.
+3. **Apoyo SEP en Educación Física y Asistente de Aula (`A:`)**:
+   - En asignaturas con apoyo SEP (como **Educación Física: Francisco / DANI SEP**), ambos quedan registrados en el mismo bloque sin generar falso topón entre sí, pero impidiendo que cualquiera de los dos sea asignado a otro curso a esa misma hora.
    - Cada curso permite registrar su **Profesor(a) Jefe** y su **Asistente de Aula (`A:`)**, los cuales se muestran en el calendario, Panorama General, WhatsApp, CSV y en el encabezado oficial del **PDF**.
 4. **Revisión automática de horas por profesor y Carga 2027**:
    - A medida que ubicas clases en el horario, el panel lateral **`📊 Horas por Profesor (En Vivo)`** y la pestaña **`📑 Docentes y Carga`** calculan en tiempo real cuántas horas pedagógicas y cronológicas acumula cada docente y en qué cursos/ramos está asignado.

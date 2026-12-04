@@ -208,41 +208,16 @@ function validateRequirementPayload(raw, stateRef, courseId, editingId = '') {
     return { ok: false, fieldId: 'reqTeacherSelect', error: 'Debes seleccionar un profesor encargado válido.' };
   }
 
-  const courseObj = (stateRef.courses || []).find((c) => c.id === courseId);
-  const allowsTwoTeachers = canCourseSubjectHaveTwoTeachers(courseObj || courseId, subject, shortCode);
-  let secondTeacherId = '';
-
-  if (rawSecondTeacherId) {
-    if (!allowsTwoTeachers) {
-      return {
-        ok: false,
-        fieldId: 'reqSecondTeacherSelect',
-        error: 'Solo Lenguaje y Matemática de 1º a 4º Básico permiten asignar un 2º profesor en el curso.'
-      };
-    }
-    if (!(stateRef.teachers || []).some((t) => t.id === rawSecondTeacherId)) {
-      return { ok: false, fieldId: 'reqSecondTeacherSelect', error: 'El 2º profesor seleccionado no es válido.' };
-    }
-    if (rawSecondTeacherId === teacherId) {
-      return {
-        ok: false,
-        fieldId: 'reqSecondTeacherSelect',
-        error: 'El 2º profesor debe ser distinto al 1º profesor encargado.'
-      };
-    }
-    secondTeacherId = rawSecondTeacherId;
-  }
-
   let coTeacherId = '';
   if (rawCoTeacherId) {
     if (!(stateRef.teachers || []).some((t) => t.id === rawCoTeacherId)) {
       return { ok: false, fieldId: 'reqCoTeacherSelect', error: 'El co-docente / apoyo SEP seleccionado no es válido.' };
     }
-    if (rawCoTeacherId === teacherId || (secondTeacherId && rawCoTeacherId === secondTeacherId)) {
+    if (rawCoTeacherId === teacherId) {
       return {
         ok: false,
         fieldId: 'reqCoTeacherSelect',
-        error: 'El co-docente SEP en sala debe ser distinto al profesor titular.'
+        error: 'El co-docente en sala debe ser distinto al profesor titular.'
       };
     }
     coTeacherId = rawCoTeacherId;
@@ -291,7 +266,7 @@ function validateRequirementPayload(raw, stateRef, courseId, editingId = '') {
       subject,
       shortCode,
       teacherId,
-      secondTeacherId: secondTeacherId || null,
+      secondTeacherId: null,
       coTeacherId: coTeacherId || null,
       hoursPerWeek: hrs.value,
       room
