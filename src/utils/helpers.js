@@ -465,6 +465,7 @@ function updateRichSelectTrigger(selectEl) {
     opts[selectEl.selectedIndex] || opts.find((o) => o.selected) || opts[0] || { value: '', textContent: '—' };
 
   triggerBtn.disabled = Boolean(selectEl.disabled);
+  triggerBtn.title = String(selectedOpt?.textContent || '').trim();
   if (wrapper && wrapper.classList) {
     wrapper.classList.toggle('is-disabled', Boolean(selectEl.disabled));
     wrapper.classList.toggle('is-invalid', Boolean(selectEl.classList && selectEl.classList.contains('input-invalid')));
@@ -487,7 +488,7 @@ function positionRichSelectPortal(triggerBtn, portal) {
   const vw = window.innerWidth || 1024;
   const vh = window.innerHeight || 768;
 
-  const desiredWidth = Math.min(Math.max(rect.width, 255), Math.min(440, vw - 16));
+  const desiredWidth = Math.min(Math.max(rect.width, 290), vw - 16);
   let left = rect.left;
   if (left + desiredWidth > vw - 8) {
     left = Math.max(8, vw - desiredWidth - 8);
@@ -557,6 +558,7 @@ function openRichSelectMenu(selectEl) {
       itemBtn.type = 'button';
       itemBtn.className = `cc-rs-option ${isSelected ? 'is-selected' : ''} ${opt.disabled ? 'is-disabled' : ''}`;
       itemBtn.disabled = Boolean(opt.disabled);
+      itemBtn.title = String(opt?.textContent || '').trim();
       itemBtn.setAttribute('role', 'option');
       itemBtn.setAttribute('aria-selected', String(isSelected));
       itemBtn.innerHTML = `

@@ -877,7 +877,7 @@
 
   <!-- Modal para Asignación Rápida y Directa al hacer clic en una celda -->
   <div id="cellAssignModal" class="modal-backdrop hidden no-print">
-    <div class="modal-dialog" style="max-width:600px;">
+    <div class="modal-dialog" style="max-width:640px;">
       <div class="modal-header">
         <h3 id="modalCellTitle">Asignar Bloque Horario</h3>
         <button class="modal-close" id="btnCloseModal" type="button">✕</button>
@@ -897,15 +897,17 @@
               <label for="modalDirectTeacherSelect">Profesor(a) para este bloque</label>
               <select id="modalDirectTeacherSelect" class="form-control form-control-sm"></select>
             </div>
-            <div class="form-group">
-              <label for="modalDirectCoTeacherSelect">Co-docente / Apoyo SEP (mismo bloque)</label>
-              <select id="modalDirectCoTeacherSelect" class="form-control form-control-sm">
-                <option value="">— Sin co-docente —</option>
-              </select>
+            <div class="direct-assign-bottom-row">
+              <div class="form-group">
+                <label for="modalDirectCoTeacherSelect">Co-docente / Apoyo SEP (mismo bloque)</label>
+                <select id="modalDirectCoTeacherSelect" class="form-control form-control-sm">
+                  <option value="">— Sin co-docente —</option>
+                </select>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm direct-assign-submit-btn" id="btnModalDirectAssign">
+                ✅ Asignar
+              </button>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" id="btnModalDirectAssign">
-              ✅ Asignar
-            </button>
           </div>
           <div id="modalDirectDualHint" class="direct-dual-hint hidden"></div>
         </div>

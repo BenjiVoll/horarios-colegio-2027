@@ -655,7 +655,7 @@ body {
 
 .form-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.65rem;
 }
 
@@ -663,6 +663,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .form-group label {
@@ -1303,6 +1305,18 @@ body {
   font-size: 0.82rem;
   font-weight: 700;
   color: #334155;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.highlight-teacher-box label {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.highlight-teacher-box .cc-rich-select {
+  width: 255px;
+  max-width: 100%;
 }
 
 /* Tabla Panorama por Día (8 cursos en columnas amplias) */
@@ -1509,6 +1523,12 @@ body {
   display: flex;
   align-items: center;
   gap: 0.65rem;
+  min-width: 0;
+}
+
+.toolbar-left .cc-rich-select {
+  min-width: 270px;
+  max-width: 370px;
 }
 
 .toolbar-label {
@@ -1615,14 +1635,22 @@ body {
 
 .req-form-grid {
   display: grid;
-  grid-template-columns: 1.3fr 0.65fr 1.3fr 0.6fr 0.95fr auto;
-  gap: 0.55rem;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 0.65rem;
   align-items: end;
 }
 
+.req-form-grid > .form-group:nth-child(1) { grid-column: span 5; }
+.req-form-grid > .form-group:nth-child(2) { grid-column: span 2; }
+.req-form-grid > .form-group:nth-child(3) { grid-column: span 5; }
+.req-form-grid > .form-group:nth-child(4) { grid-column: span 5; }
+.req-form-grid > .form-group:nth-child(5) { grid-column: span 2; }
+.req-form-grid > .form-group:nth-child(6) { grid-column: span 3; }
+.req-form-grid > .form-group:nth-child(7) { grid-column: span 2; }
+
 .course-meta-bar {
   display: grid;
-  grid-template-columns: 1fr 1.2fr auto 1.2fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) auto;
   gap: 0.6rem;
   align-items: end;
   padding: 0.75rem 1.15rem;
@@ -1634,6 +1662,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
+  min-width: 0;
 }
 
 .course-meta-group label {
@@ -1643,9 +1672,12 @@ body {
 }
 
 .course-meta-copy {
+  grid-column: 1 / -1;
   display: flex;
-  gap: 0.4rem;
+  gap: 0.5rem;
   align-items: center;
+  padding-top: 0.45rem;
+  border-top: 1px dashed var(--border);
 }
 
 .course-meta-copy select {
@@ -1677,13 +1709,19 @@ body {
 
 @media (max-width: 1120px) {
   .course-meta-bar {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 
 @media (max-width: 960px) {
   .req-form-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .req-form-grid > .form-group {
+    grid-column: span 1 !important;
+  }
+  .req-form-grid > .req-form-btn {
+    grid-column: 1 / -1 !important;
   }
 }
 
@@ -1809,7 +1847,7 @@ body {
 
 .modal-body {
   padding: 1rem 1.25rem;
-  max-height: 70vh;
+  max-height: min(80vh, 720px);
   overflow-y: auto;
 }
 
@@ -1821,9 +1859,11 @@ body {
 }
 
 .modal-option-btn {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.65rem;
   padding: 0.65rem 0.85rem;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1831,6 +1871,16 @@ body {
   cursor: pointer;
   text-align: left;
   transition: all 0.12s ease;
+}
+
+.modal-option-btn > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.modal-option-btn .badge-pill {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .modal-option-btn:hover:not(:disabled) {
@@ -2559,7 +2609,8 @@ body {
     flex-wrap: wrap;
   }
 
-  #selectViewTeacher {
+  #selectViewTeacher,
+  .toolbar-left .cc-rich-select {
     flex: 1;
     min-width: 0;
     max-width: 100%;
@@ -2777,7 +2828,8 @@ body {
     gap: 0.25rem;
   }
 
-  .highlight-teacher-box select {
+  .highlight-teacher-box select,
+  .highlight-teacher-box .cc-rich-select {
     width: 100%;
   }
 
@@ -2806,7 +2858,11 @@ body {
   .form-row,
   .req-form-grid,
   .course-meta-bar {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .req-form-grid > .form-group {
+    grid-column: 1 / -1 !important;
   }
 
   .course-meta-bar {
@@ -2822,7 +2878,8 @@ body {
   .form-control,
   .form-control-lg,
   .form-control-sm,
-  .year-select {
+  .year-select,
+  .cc-rs-search-input {
     font-size: 16px;
   }
 
@@ -3256,11 +3313,16 @@ body {
   padding-top: 0.15rem;
 }
 
-.palette-inline-second-box select {
+.palette-inline-second-box select,
+.palette-inline-second-box .cc-rich-select {
   flex: 1;
   min-width: 0;
   padding: 0.25rem 0.45rem;
   font-size: 0.75rem;
+}
+
+.palette-inline-second-box .cc-rich-select {
+  padding: 0;
 }
 
 .palette-hours.over {
@@ -3331,23 +3393,44 @@ body {
 .direct-assign-box {
   background: #f0f9ff;
   border: 1.5px solid #93c5fd;
-  border-radius: 9px;
-  padding: 0.75rem 0.85rem;
-  margin-bottom: 0.7rem;
+  border-radius: 10px;
+  padding: 0.85rem 0.95rem;
+  margin-bottom: 0.75rem;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .direct-assign-title {
-  font-size: 0.81rem;
+  font-size: 0.82rem;
   font-weight: 800;
   color: #1e3a8a;
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.55rem;
 }
 
 .direct-assign-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.58rem;
+  min-width: 0;
+}
+
+.direct-assign-bottom-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.55rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.6rem;
   align-items: end;
+  min-width: 0;
+}
+
+.direct-assign-submit-btn {
+  min-width: 142px;
+  min-height: 35px;
+  padding: 0.42rem 1.05rem;
+  font-size: 0.83rem;
+  font-weight: 700;
+  border-radius: 8px;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.22);
 }
 
 .direct-dual-hint {
@@ -3386,19 +3469,20 @@ body {
 
 /* Ajuste grilla Plan de Estudio cuando el 2º profesor está visible */
 .req-form-grid.has-second-teacher {
-  grid-template-columns: 1.15fr 0.55fr 1.1fr 1.1fr 0.55fr 0.85fr auto;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
 }
 
 @media (max-width: 1180px) {
   .req-form-grid.has-second-teacher {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 
-@media (max-width: 768px) {
-  .direct-assign-grid {
-    grid-template-columns: 1fr;
+@media (max-width: 560px) {
+  .direct-assign-bottom-row {
+    grid-template-columns: minmax(0, 1fr);
   }
+  .direct-assign-submit-btn,
   .direct-assign-grid .btn {
     width: 100%;
   }
@@ -3904,11 +3988,13 @@ select.form-control:hover:not(:disabled) {
   width: 100%;
   max-width: 100%;
   min-width: 0;
+  box-sizing: border-box;
 }
 
 .cc-rich-select.cc-rich-select-auto {
   display: inline-block;
   width: auto;
+  max-width: 100%;
 }
 
 .course-meta-copy .cc-rich-select {
@@ -3935,6 +4021,8 @@ select.form-control:hover:not(:disabled) {
   gap: 0.45rem;
   cursor: pointer;
   text-align: left;
+  box-sizing: border-box;
+  overflow: hidden;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
@@ -4118,8 +4206,9 @@ select.form-control:hover:not(:disabled) {
   align-items: center;
   justify-content: space-between;
   gap: 0.45rem;
-  flex: 1;
+  flex: 1 1 0%;
   min-width: 0;
+  overflow: hidden;
 }
 
 .cc-rs-item-left {
@@ -4127,16 +4216,21 @@ select.form-control:hover:not(:disabled) {
   align-items: center;
   gap: 0.45rem;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 0%;
+  overflow: hidden;
 }
 
 .cc-rs-text-col {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  flex: 1 1 0%;
+  overflow: hidden;
 }
 
 .cc-rs-label {
+  display: block;
+  max-width: 100%;
   font-weight: 600;
   color: #0f172a;
   white-space: nowrap;
@@ -4150,6 +4244,8 @@ select.form-control:hover:not(:disabled) {
 }
 
 .cc-rs-sub {
+  display: block;
+  max-width: 100%;
   font-size: 0.71rem;
   color: #64748b;
   font-weight: 500;
@@ -4163,6 +4259,7 @@ select.form-control:hover:not(:disabled) {
   align-items: center;
   gap: 0.28rem;
   flex-shrink: 0;
+  max-width: 55%;
 }
 
 .cc-rs-avatar {
@@ -4227,6 +4324,9 @@ select.form-control:hover:not(:disabled) {
   font-size: 0.68rem;
   font-weight: 700;
   white-space: nowrap;
+  max-width: 165px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cc-rs-pill-hrs {
