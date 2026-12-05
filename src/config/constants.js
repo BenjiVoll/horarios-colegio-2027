@@ -171,7 +171,10 @@ function renderSchoolYearSelector() {
   if (!selectYearEl) return;
   ensureYearInList(currentSchoolYear);
   selectYearEl.innerHTML = availableSchoolYears
-    .map((y) => `<option value="${y}" ${y === String(currentSchoolYear) ? 'selected' : ''}>${y}</option>`)
+    .map((y) => `<option value="${y}" ${y === String(currentSchoolYear) ? 'selected' : ''}>📅 Año ${y}</option>`)
     .join('');
+  if (typeof refreshAllRichSelects === 'function') {
+    refreshAllRichSelects();
+  }
 }
 

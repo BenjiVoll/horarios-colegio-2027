@@ -38,9 +38,11 @@ function renderAll(forceAllTabs = false) {
     renderTeachersManagementTab();
     renderCoursesManagementTab();
     renderPeriodsTab();
+    if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
     return;
   }
   renderTabById(getActiveTabId());
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
 }
 
 function ensureValidSelections() {
@@ -776,6 +778,7 @@ function renderSchedulerTab() {
 
   renderLiveTeacherHoursSidebar();
   renderCourseCalendarGrid();
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
 }
 
 /**
@@ -1283,6 +1286,7 @@ function populateDirectModalTeachers() {
         coTeacherSel.appendChild(opt);
       });
   }
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
 }
 
 function openQuickAssignModal(courseId, dayIndex, periodId) {
@@ -1414,9 +1418,11 @@ function openQuickAssignModal(courseId, dayIndex, periodId) {
   });
 
   modal.classList.remove('hidden');
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects(modal);
 }
 
 function closeQuickAssignModal() {
+  if (typeof closeActiveRichSelect === 'function') closeActiveRichSelect();
   document.getElementById('cellAssignModal').classList.add('hidden');
   ui.modalTargetSlot = null;
 }
@@ -1490,6 +1496,7 @@ function renderPanoramaGeneralTab() {
   } else {
     renderSingleDayPanoramaTable(contentContainer, Number(ui.panoramaActiveDay));
   }
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
 }
 
 /**
@@ -2154,6 +2161,7 @@ function renderTeacherViewTab() {
 
     tbody.appendChild(tr);
   });
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
 }
 
 function populateTeacherSlotModalSubjects() {
@@ -2225,6 +2233,7 @@ function populateTeacherSlotModalSubjects() {
   };
   subjSel.onchange = updateNotice;
   updateNotice();
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
 }
 
 function openTeacherSlotAssignModal(teacherId, dayIndex, periodId) {
@@ -2268,9 +2277,11 @@ function openTeacherSlotAssignModal(teacherId, dayIndex, periodId) {
 
   populateTeacherSlotModalSubjects();
   modal.classList.remove('hidden');
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects(modal);
 }
 
 function closeTeacherSlotAssignModal() {
+  if (typeof closeActiveRichSelect === 'function') closeActiveRichSelect();
   const modal = document.getElementById('teacherSlotAssignModal');
   if (modal) modal.classList.add('hidden');
   ui.teacherViewModalSlot = null;
@@ -2482,8 +2493,18 @@ function renderTeachersManagementTab() {
       if (tfModal) tfModal.classList.remove('hidden');
     });
 
-    tr.querySelector('.btn-del-t').addEventListener('click', () => {
-      if (!confirm(`¿Eliminar a ${t.name}? Se quitarán también sus bloques asignados en el horario.`)) return;
+    tr.querySelector('.btn-del-t').addEventListener('click', async () => {
+      const okDel = await askConfirmSwal({
+        title: `¿Eliminar a ${t.name}?`,
+        html: `Se quitará a <strong>${escapeHtml(t.name)} (${escapeHtml(
+          t.initials
+        )})</strong> de la nómina y se liberarán sus bloques asignados en el horario.`,
+        icon: 'warning',
+        confirmText: '🗑️ Sí, eliminar docente',
+        cancelText: 'Cancelar',
+        danger: true
+      });
+      if (!okDel) return;
       pushUndoSnapshot();
       state.teachers = state.teachers.filter((x) => x.id !== t.id);
       state.requirements = state.requirements
@@ -2693,9 +2714,17 @@ function renderCoursesManagementTab() {
       renderAll();
     });
 
-    item.querySelector('.btn-del-course').addEventListener('click', (e) => {
+    item.querySelector('.btn-del-course').addEventListener('click', async (e) => {
       e.stopPropagation();
-      if (!confirm(`¿Eliminar el curso "${course.name}" y su horario?`)) return;
+      const okDel = await askConfirmSwal({
+        title: `¿Eliminar "${course.name}"?`,
+        html: `Se eliminará el curso <strong>${escapeHtml(course.name)}</strong> junto con su plan de estudio y bloques de horario.`,
+        icon: 'warning',
+        confirmText: '🗑️ Sí, eliminar curso',
+        cancelText: 'Cancelar',
+        danger: true
+      });
+      if (!okDel) return;
       pushUndoSnapshot();
       state.courses = state.courses.filter((c) => c.id !== course.id);
       state.requirements = state.requirements.filter((r) => r.courseId !== course.id);
@@ -2814,6 +2843,7 @@ function renderCoursesManagementTab() {
         renderAll();
       });
     }
+    if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
     return;
   }
 
@@ -2897,6 +2927,7 @@ function renderCoursesManagementTab() {
       if (roomInput) roomInput.value = r.room || '';
       document.getElementById('btnSaveRequirement').textContent = 'Actualizar';
       document.getElementById('btnCancelReqEdit').classList.remove('hidden');
+      if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
       document.getElementById('requirementForm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
 
@@ -2912,6 +2943,7 @@ function renderCoursesManagementTab() {
 
     reqTbody.appendChild(tr);
   });
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
 }
 
 /* --------------------------------------------------------------------------
@@ -2973,8 +3005,18 @@ function renderPeriodsTab() {
       renderAll();
     });
 
-    tr.querySelector('.btn-del-p').addEventListener('click', () => {
-      if (!confirm(`¿Eliminar el bloque "${p.label}"?`)) return;
+    tr.querySelector('.btn-del-p').addEventListener('click', async () => {
+      const okDel = await askConfirmSwal({
+        title: `¿Eliminar el bloque "${p.label}"?`,
+        html: `Se quitará el bloque <strong>${escapeHtml(p.label)} (${escapeHtml(p.start)} - ${escapeHtml(
+          p.end
+        )})</strong> de la jornada escolar.`,
+        icon: 'warning',
+        confirmText: '🗑️ Sí, eliminar bloque',
+        cancelText: 'Cancelar',
+        danger: true
+      });
+      if (!okDel) return;
       pushUndoSnapshot();
       state.periods = state.periods.filter((x) => x.id !== p.id);
       for (const k in state.assignments) {
@@ -2992,6 +3034,7 @@ function renderPeriodsTab() {
    EVENTOS E INICIALIZACIÓN
    ========================================================================== */
 function switchTab(tabId) {
+  if (typeof closeActiveRichSelect === 'function') closeActiveRichSelect();
   document.querySelectorAll('.nav-tab').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === tabId);
   });
@@ -3033,6 +3076,7 @@ function resetRequirementForm() {
   document.getElementById('btnSaveRequirement').textContent = '+ Guardar';
   document.getElementById('btnCancelReqEdit').classList.add('hidden');
   syncSecondTeacherFieldVisibility();
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
 }
 
 /**
@@ -3041,10 +3085,16 @@ function resetRequirementForm() {
  */
 async function applyOfficial2027Preset(autoFillAfter = true) {
   if (typeof getInstitutionalBaseData !== 'function') return;
-  const confirmMsg = autoFillAfter
-    ? '¿Vaciar la lista anterior y rellenar todo con la Nómina, Jefaturas, Asistentes y Carga Horaria Oficial 2027?'
-    : '¿Vaciar la lista anterior y cargar la Nómina y Carga Oficial 2027 con el calendario en 0 bloques?';
-  if (!confirm(confirmMsg)) return;
+  const proceed = await askConfirmSwal({
+    title: 'Restaurar Carga Oficial 2027',
+    html: autoFillAfter
+      ? 'Se vaciará el tablero actual y se rellenará con la <strong>Nómina, Jefaturas, Asistentes (A:) y Carga Horaria Oficial 2027</strong> (incluyendo co-docencia en 3º y 4º Básico) sin topones.'
+      : 'Se vaciará el tablero actual y se cargará la <strong>Nómina y Carga Oficial 2027</strong> con el calendario en blanco (0/38 bloques).',
+    icon: 'question',
+    confirmText: '🚀 Sí, cargar oficial 2027',
+    cancelText: 'Cancelar'
+  });
+  if (!proceed) return;
 
   pushUndoSnapshot();
   ensureYearInList(currentSchoolYear || '2027');
@@ -3103,6 +3153,7 @@ function openFreeTeachersModal() {
 
   renderFreeTeachersResults();
   modal.classList.remove('hidden');
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects(modal);
 }
 
 function renderFreeTeachersResults() {

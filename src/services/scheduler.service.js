@@ -524,7 +524,8 @@ function assignRequirementToSlot(
   reqId,
   silent = false,
   overrideTeacherId = null,
-  overrideCoTeacherId = undefined
+  overrideCoTeacherId = undefined,
+  teacherSwitchMode = null
 ) {
   const course = state.courses.find((c) => c.id === courseId);
   if (!course) {
@@ -628,11 +629,107 @@ function assignRequirementToSlot(
 
   // Control de profesor titular del ramo (la co-docencia va en el mismo bloque mediante coTeacherId)
   const distinctInCalendar = getDistinctAssignedTeachersForRequirement(req.id, targetKey);
+  let resolvedSwitchMode = teacherSwitchMode;
+
   if (teacher.id !== req.teacherId) {
     const otherDistinct = distinctInCalendar.filter((tid) => tid !== teacher.id);
-    if (otherDistinct.length > 0 && !silent) {
+    if (otherDistinct.length > 0 && !silent && !resolvedSwitchMode) {
       const currentT = state.teachers.find((x) => x.id === otherDistinct[0]);
       const isCoTeach34 = canCourseSubjectHaveCoTeacher34(course, req.subject, req.shortCode);
+      let otherBlocksCount = 0;
+      for (const k in state.assignments) {
+        if (k === targetKey) continue;
+        if (state.assignments[k].reqId === req.id && state.assignments[k].teacherId !== teacher.id) {
+          otherBlocksCount++;
+        }
+      }
+
+      if (typeof Swal !== 'undefined' && typeof Swal.fire === 'function') {
+        const curBadge = currentT
+          ? `<span class="cc-swal-teacher-pill"><span class="cc-swal-initials" style="background:${currentT.color}">${escapeHtml(
+              currentT.initials
+            )}</span><strong>${escapeHtml(currentT.name)}</strong></span>`
+          : '<strong>otro docente</strong>';
+        const newBadge = `<span class="cc-swal-teacher-pill"><span class="cc-swal-initials" style="background:${teacher.color}">${escapeHtml(
+          teacher.initials
+        )}</span><strong>${escapeHtml(teacher.name)}</strong></span>`;
+        const coTeachCallout = isCoTeach34
+          ? `<div class="cc-swal-callout-sep">🤝 <strong>Tip Co-docencia (3º y 4º):</strong> Si deseas que ambos estén juntos en la misma sala, presiona <em>Cancelar</em> y elige a ${escapeHtml(
+              teacher.name
+            )} en <strong>Co-docente / Apoyo SEP</strong>.</div>`
+          : '';
+
+        Swal.fire({
+          title: 'Docente distinto en la asignatura',
+          html: `
+            <div class="cc-swal-switch-card">
+              <div class="cc-swal-course-row">
+                <span class="cc-swal-chip-course">🏫 ${escapeHtml(course.name)}</span>
+                <span class="cc-swal-chip-subj">${escapeHtml(req.shortCode || '')} · ${escapeHtml(req.subject)}</span>
+              </div>
+              <p class="cc-swal-switch-desc">
+                Actualmente esta asignatura ya tiene <strong>${otherBlocksCount} bloque(s)</strong> asignados con ${curBadge} como titular.
+              </p>
+              <div class="cc-swal-compare-box">
+                <div class="cc-swal-compare-col">
+                  <small>Titular actual</small>
+                  ${curBadge}
+                </div>
+                <span class="cc-swal-compare-arrow">➔</span>
+                <div class="cc-swal-compare-col">
+                  <small>Docente seleccionado</small>
+                  ${newBadge}
+                </div>
+              </div>
+              <p class="cc-swal-switch-question">¿Cómo deseas aplicar a <strong>${escapeHtml(teacher.name)}</strong>?</p>
+              ${coTeachCallout}
+            </div>
+          `,
+          icon: 'question',
+          showDenyButton: true,
+          showCancelButton: true,
+          confirmButtonText: `🔄 Cambiar todo el ramo a ${teacher.initials}`,
+          denyButtonText: `📌 Solo este bloque con ${teacher.initials}`,
+          cancelButtonText: 'Cancelar',
+          reverseButtons: false,
+          buttonsStyling: false,
+          customClass: {
+            popup: 'cc-swal-popup cc-swal-popup-wide',
+            title: 'cc-swal-title',
+            htmlContainer: 'cc-swal-html',
+            actions: 'cc-swal-actions cc-swal-actions-triple',
+            confirmButton: 'cc-swal-btn cc-swal-btn-primary',
+            denyButton: 'cc-swal-btn cc-swal-btn-secondary',
+            cancelButton: 'cc-swal-btn cc-swal-btn-cancel'
+          }
+        }).then((res) => {
+          if (!res || (!res.isConfirmed && !res.isDenied)) return;
+          const mode = res.isConfirmed ? 'MIGRATE_ALL' : 'THIS_SLOT_ONLY';
+          const ok = assignRequirementToSlot(
+            courseId,
+            dayIndex,
+            periodId,
+            req.id,
+            false,
+            teacher.id,
+            overrideCoTeacherId,
+            mode
+          );
+          if (ok) {
+            if (typeof closeQuickAssignModal === 'function') closeQuickAssignModal();
+            if (typeof closeTeacherSlotAssignModal === 'function') closeTeacherSlotAssignModal();
+            if (typeof renderAll === 'function') renderAll();
+            showToast(
+              mode === 'MIGRATE_ALL'
+                ? `🔄 Titular de ${req.subject} en ${course.short || course.name} actualizado a ${teacher.name}.`
+                : `📌 Bloque asignado a ${teacher.name} (manteniendo los demás bloques de ${currentT ? currentT.initials : 'titular'}).`,
+              'success'
+            );
+          }
+        });
+        return false;
+      }
+
       const hintCoTeach = isCoTeach34
         ? `\n\n💡 Nota: Si deseas agregar a ${teacher.name} en CO-DOCENCIA junto a ${
             currentT ? currentT.name : 'el titular'
@@ -643,12 +740,13 @@ function assignRequirementToSlot(
           `¿Deseas cambiar el profesor titular del ramo a ${teacher.name}?${hintCoTeach}`
       );
       if (!proceedSwitch) return false;
+      resolvedSwitchMode = 'MIGRATE_ALL';
     }
   }
 
   if (!silent) pushUndoSnapshot();
 
-  if (teacher.id !== req.teacherId) {
+  if (teacher.id !== req.teacherId && resolvedSwitchMode !== 'THIS_SLOT_ONLY') {
     let canMigrateAll = true;
     for (const k in state.assignments) {
       if (k === targetKey) continue;
@@ -796,7 +894,9 @@ function syncRequirementsFromAssignments(targetCourseId = null) {
       };
       state.requirements.push(req);
     } else {
-      if (teacherIds[0]) req.teacherId = teacherIds[0];
+      if (!req.teacherId || !teacherIds.includes(req.teacherId)) {
+        if (teacherIds[0]) req.teacherId = teacherIds[0];
+      }
       req.coTeacherId =
         coTeacherIds[0] || (req.isManualPlan || req.hasConfiguredCoTeacher ? req.coTeacherId || null : null);
       req.secondTeacherId = null;
@@ -834,7 +934,8 @@ function assignDirectCourseSubjectTeacher(
   reqIdOrSubject,
   teacherId,
   customShortCode = '',
-  coTeacherId = undefined
+  coTeacherId = undefined,
+  teacherSwitchMode = null
 ) {
   const course = state.courses.find((c) => c.id === courseId);
   if (!course) {
@@ -888,7 +989,7 @@ function assignDirectCourseSubjectTeacher(
     }
   }
 
-  return assignRequirementToSlot(courseId, dayIndex, periodId, req.id, false, teacher.id, coTeacherId);
+  return assignRequirementToSlot(courseId, dayIndex, periodId, req.id, false, teacher.id, coTeacherId, teacherSwitchMode);
 }
 
 /**

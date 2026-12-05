@@ -120,12 +120,19 @@ async function commitSaveToDatabase() {
         ) {
           const who = remote.updatedBy || 'otro usuario';
           const when = new Date(remoteUpdatedAt).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
-          const proceed = confirm(
-            `⚠️ Atención: ${who} guardó cambios más recientes en la nube (${when}) mientras editabas.\n\n` +
-              `¿Deseas SOBRESCRIBIR la nube con tus cambios actuales?\n` +
-              `• Aceptar: guarda tu versión en la nube.\n` +
-              `• Cancelar: mantiene tus cambios locales para que revises o descargues la nube primero.`
-          );
+          const proceed = await askConfirmSwal({
+            title: 'Cambios más recientes en la nube',
+            html:
+              `<p><strong>${escapeHtml(who)}</strong> guardó cambios en la nube a las <strong>${escapeHtml(when)}</strong> mientras editabas.</p>` +
+              `<ul style="text-align:left; margin:0.65rem 0 0 1.1rem; font-size:0.86rem; line-height:1.45;">` +
+              `<li><strong>Sobrescribir nube:</strong> sube tu versión actual a la Base de Datos.</li>` +
+              `<li><strong>Cancelar:</strong> conserva tus cambios locales para revisar o descargar primero.</li>` +
+              `</ul>`,
+            icon: 'warning',
+            confirmText: '☁️ Sobrescribir la nube',
+            cancelText: 'Cancelar y revisar',
+            danger: true
+          });
           if (!proceed) {
             showToast('Guardado en la nube cancelado para evitar sobrescritura.', 'warn');
             return;

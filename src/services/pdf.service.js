@@ -116,9 +116,11 @@ function openPdfExportModal() {
 
   updatePdfModalSubOptions();
   modal.classList.remove('hidden');
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects(modal);
 }
 
 function closePdfExportModal() {
+  if (typeof closeActiveRichSelect === 'function') closeActiveRichSelect();
   const modal = document.getElementById('pdfExportModal');
   if (modal) modal.classList.add('hidden');
 }
@@ -159,6 +161,7 @@ function updatePdfModalSubOptions() {
     };
     helperBadge.textContent = hints[docType] || '';
   }
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
 }
 
 /**

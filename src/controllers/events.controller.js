@@ -154,6 +154,7 @@ function initEventListeners() {
       if (inputNewYear) inputNewYear.value = String(suggested);
       if (newYearSourceLabel) newYearSourceLabel.textContent = currentSchoolYear;
       newYearModal.classList.remove('hidden');
+      if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects(newYearModal);
       if (inputNewYear) inputNewYear.focus();
     });
   }
@@ -169,7 +170,7 @@ function initEventListeners() {
   }
 
   if (newYearForm) {
-    newYearForm.addEventListener('submit', (e) => {
+    newYearForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const yearCheck = validateSchoolYearInput(inputNewYear ? inputNewYear.value : '');
       if (!yearCheck.ok) {
@@ -186,9 +187,15 @@ function initEventListeners() {
         return;
       }
       if (hasUnsavedChanges) {
-        const proceed = confirm(
-          `Tienes cambios sin guardar en ${currentSchoolYear}. ¿Deseas continuar creando el año ${targetYear}?`
-        );
+        const proceed = await askConfirmSwal({
+          title: 'Cambios sin guardar',
+          html: `Tienes cambios pendientes en el año <strong>${escapeHtml(
+            currentSchoolYear
+          )}</strong>. ¿Deseas continuar creando el año escolar <strong>${escapeHtml(targetYear)}</strong>?`,
+          icon: 'warning',
+          confirmText: `📅 Sí, crear ${targetYear}`,
+          cancelText: 'Volver y guardar'
+        });
         if (!proceed) return;
       }
 
@@ -250,14 +257,24 @@ function initEventListeners() {
   }
 
   // Selector de Año Escolar con protección de cambios sin guardar
-  document.getElementById('selectSchoolYear').addEventListener('change', (e) => {
+  document.getElementById('selectSchoolYear').addEventListener('change', async (e) => {
     const selectedYear = e.target.value;
+    const prevYear = currentSchoolYear;
+    if (selectedYear === prevYear) return;
     if (hasUnsavedChanges) {
-      const proceed = confirm(
-        `Tienes cambios sin guardar en el año ${currentSchoolYear}. ¿Deseas cambiar al año ${selectedYear} sin guardar?`
-      );
+      const proceed = await askConfirmSwal({
+        title: 'Cambios sin guardar',
+        html: `Tienes cambios sin guardar en el año <strong>${escapeHtml(
+          prevYear
+        )}</strong>.<br>¿Deseas cambiar al año escolar <strong>${escapeHtml(selectedYear)}</strong> sin guardar?`,
+        icon: 'warning',
+        confirmText: `Cambiar a ${selectedYear}`,
+        cancelText: 'Quedarme y guardar',
+        danger: true
+      });
       if (!proceed) {
-        e.target.value = currentSchoolYear;
+        e.target.value = prevYear;
+        if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
         return;
       }
     }
@@ -405,10 +422,21 @@ function initEventListeners() {
     autoScheduleAllCourses();
   });
 
-  document.getElementById('btnClearCourseSchedule').addEventListener('click', () => {
+  document.getElementById('btnClearCourseSchedule').addEventListener('click', async () => {
     if (!ui.activeCourseId) return;
     const course = state.courses.find((c) => c.id === ui.activeCourseId);
-    if (!confirm(`¿Vaciar todos los bloques de ${course ? course.name : 'este curso'}?`)) return;
+    const courseLabel = course ? course.name : 'este curso';
+    const proceed = await askConfirmSwal({
+      title: `¿Vaciar horario de ${courseLabel}?`,
+      html: `Se quitarán todos los bloques asignados en el calendario de <strong>${escapeHtml(
+        courseLabel
+      )}</strong> (puedes revertirlo luego con Deshacer).`,
+      icon: 'warning',
+      confirmText: '🧹 Sí, vaciar curso',
+      cancelText: 'Cancelar',
+      danger: true
+    });
+    if (!proceed) return;
     pushUndoSnapshot();
     for (const k in state.assignments) {
       if (state.assignments[k].courseId === ui.activeCourseId) {
@@ -421,8 +449,18 @@ function initEventListeners() {
     showToast('Horario y Plan generado del curso vaciados.', 'info');
   });
 
-  document.getElementById('btnClearAllSchedules').addEventListener('click', () => {
-    if (!confirm(`¿Vaciar los horarios de TODOS los cursos (1º a 8º) del año ${currentSchoolYear} para armarlos desde cero? (Se mantendrá toda la nómina de profesores).`)) return;
+  document.getElementById('btnClearAllSchedules').addEventListener('click', async () => {
+    const proceed = await askConfirmSwal({
+      title: `¿Vaciar todos los horarios (${currentSchoolYear})?`,
+      html: `Se dejarán en blanco (<strong>0/38 bloques</strong>) los horarios de <strong>todos los cursos (1º a 8º)</strong> del año ${escapeHtml(
+        currentSchoolYear
+      )}, manteniendo intacta toda la nómina docente.`,
+      icon: 'warning',
+      confirmText: '🧹 Sí, vaciar 1º a 8º',
+      cancelText: 'Cancelar',
+      danger: true
+    });
+    if (!proceed) return;
     pushUndoSnapshot();
     state.assignments = {};
     syncRequirementsFromAssignments();
@@ -620,7 +658,7 @@ function initEventListeners() {
     }
   });
 
-  document.getElementById('requirementForm').addEventListener('submit', (e) => {
+  document.getElementById('requirementForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!ui.selectedPlanCourseId) {
       showToast('Primero selecciona o crea un curso.', 'warn');
@@ -666,12 +704,21 @@ function initEventListeners() {
         }
         if (clashCount > 0 || unavailableCount > 0) {
           const newT = state.teachers.find((t) => t.id === teacherId);
-          const proceed = confirm(
-            `⚠️ Al cambiar el 1º profesor a ${newT ? newT.name : 'este docente'} se generarán:\n` +
-              (clashCount > 0 ? `• ${clashCount} topón(es) de horario con otro curso.\n` : '') +
-              (unavailableCount > 0 ? `• ${unavailableCount} bloque(s) en horario marcado como No Disponible.\n` : '') +
-              `\n¿Deseas realizar el cambio de todas formas para corregirlo luego en el calendario?`
-          );
+          const proceed = await askConfirmSwal({
+            title: 'Aviso de topones al cambiar docente',
+            html:
+              `<p>Al asignar a <strong>${escapeHtml(newT ? newT.name : 'este docente')}</strong> se detectan:</p>` +
+              `<ul style="text-align:left; margin:0.55rem 0 0.55rem 1.1rem; font-size:0.86rem;">` +
+              (clashCount > 0 ? `<li>⚠️ <strong>${clashCount} topón(es)</strong> de horario con otro curso.</li>` : '') +
+              (unavailableCount > 0
+                ? `<li>🔒 <strong>${unavailableCount} bloque(s)</strong> marcados como No Disponible.</li>`
+                : '') +
+              `</ul>` +
+              `<p style="font-size:0.84rem;">¿Deseas aplicar el cambio igualmente para ajustarlo después en el calendario?</p>`,
+            icon: 'warning',
+            confirmText: 'Sí, aplicar cambio',
+            cancelText: 'Cancelar'
+          });
           if (!proceed) return;
         }
       }
@@ -780,7 +827,7 @@ function initEventListeners() {
   // Copiar plan de estudio desde otro curso
   const btnCopyCoursePlan = document.getElementById('btnCopyCoursePlan');
   if (btnCopyCoursePlan) {
-    btnCopyCoursePlan.addEventListener('click', () => {
+    btnCopyCoursePlan.addEventListener('click', async () => {
       const sourceCourseId = document.getElementById('selectCopyPlanSourceCourse')?.value || '';
       if (!sourceCourseId || !ui.selectedPlanCourseId) {
         showToast('Selecciona un curso de origen para copiar su plan de estudio.', 'warn');
@@ -793,15 +840,18 @@ function initEventListeners() {
         showToast('El curso seleccionado no tiene asignaturas para copiar.', 'warn');
         return;
       }
-      if (
-        !confirm(
-          `¿Copiar las ${sourceReqs.length} asignaturas desde ${sourceCourse ? sourceCourse.name : 'curso origen'} hacia ${
-            targetCourse ? targetCourse.name : 'este curso'
-          }? (Se agregarán al plan actual).`
-        )
-      ) {
-        return;
-      }
+      const proceed = await askConfirmSwal({
+        title: 'Copiar Plan de Estudio',
+        html: `¿Copiar las <strong>${sourceReqs.length} asignaturas</strong> desde <strong>${escapeHtml(
+          sourceCourse ? sourceCourse.name : 'curso origen'
+        )}</strong> hacia <strong>${escapeHtml(
+          targetCourse ? targetCourse.name : 'este curso'
+        )}</strong>?<br><small style="color:#64748b;">Se agregarán al plan de estudio actual del curso.</small>`,
+        icon: 'question',
+        confirmText: '📋 Sí, copiar plan',
+        cancelText: 'Cancelar'
+      });
+      if (!proceed) return;
       pushUndoSnapshot();
       sourceReqs.forEach((sr) => {
         state.requirements.push({
@@ -912,6 +962,7 @@ function initEventListeners() {
       const coSel = document.getElementById('modalDirectCoTeacherSelect');
       if (coSel && coSel.value === modalDirectTeacherSel.value) {
         coSel.value = '';
+        if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
       }
     });
   }
@@ -1026,9 +1077,18 @@ function initEventListeners() {
     });
   }
 
-  document.getElementById('btnResetYearData').addEventListener('click', () => {
-    const msg = `¿Vaciar el tablero y la lista de asignaturas del año ${currentSchoolYear} a cero (0/38 bloques), manteniendo la nómina de profesores, cursos, jefaturas y asistentes 2027?`;
-    if (!confirm(msg)) return;
+  document.getElementById('btnResetYearData').addEventListener('click', async () => {
+    const proceed = await askConfirmSwal({
+      title: `¿Vaciar horario y listas (${currentSchoolYear})?`,
+      html: `Se dejarán en cero (<strong>0/38 bloques</strong>) los horarios y listas de asignaturas del año <strong>${escapeHtml(
+        currentSchoolYear
+      )}</strong>, conservando la nómina oficial de profesores, cursos, jefaturas y asistentes.`,
+      icon: 'warning',
+      confirmText: '🧹 Sí, vaciar a cero',
+      cancelText: 'Cancelar',
+      danger: true
+    });
+    if (!proceed) return;
     pushUndoSnapshot();
     state = getInstitutionalBaseData(false, false);
     state.updatedAt = Date.now();
@@ -1289,9 +1349,16 @@ function initEventListeners() {
   }
 
   if (btnLogout) {
-    btnLogout.addEventListener('click', () => {
+    btnLogout.addEventListener('click', async () => {
       if (hasUnsavedChanges) {
-        const confirmExit = confirm('Tienes cambios sin guardar en la Base de Datos. ¿Deseas cerrar sesión de todas formas?');
+        const confirmExit = await askConfirmSwal({
+          title: 'Cambios sin guardar',
+          html: 'Tienes cambios pendientes que aún no se han guardado en la Base de Datos. ¿Deseas cerrar sesión de todas formas?',
+          icon: 'warning',
+          confirmText: '🚪 Cerrar sesión sin guardar',
+          cancelText: 'Volver y guardar',
+          danger: true
+        });
         if (!confirmExit) return;
       }
       lockApplicationUI('Has cerrado tu sesión de forma segura.');

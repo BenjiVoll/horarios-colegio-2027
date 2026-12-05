@@ -63,9 +63,19 @@ function markFieldInvalid(inputId) {
   const el = document.getElementById(inputId);
   if (!el) return;
   el.classList.add('input-invalid');
-  el.focus();
+  if (el._ccRichWrapper && el._ccRichWrapper.classList) {
+    el._ccRichWrapper.classList.add('is-invalid');
+  }
+  if (el._ccRichTrigger && typeof el._ccRichTrigger.focus === 'function') {
+    el._ccRichTrigger.focus();
+  } else {
+    el.focus();
+  }
   const clear = () => {
     el.classList.remove('input-invalid');
+    if (el._ccRichWrapper && el._ccRichWrapper.classList) {
+      el._ccRichWrapper.classList.remove('is-invalid');
+    }
     el.removeEventListener('input', clear);
     el.removeEventListener('change', clear);
   };
