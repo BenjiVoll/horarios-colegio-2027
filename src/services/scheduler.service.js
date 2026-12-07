@@ -1441,10 +1441,10 @@ function updateGlobalCounters() {
 
   if (conflicts.length === 0) {
     dot.className = 'dot ok';
-    text.textContent = '0 Topones detectados';
+    text.textContent = '0 Topones';
   } else {
     dot.className = 'dot error';
-    text.textContent = `${conflicts.length} Topón(es) detectado(s)`;
+    text.textContent = `${conflicts.length} Topón(es)`;
   }
 }
 

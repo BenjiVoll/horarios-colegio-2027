@@ -61,9 +61,124 @@ function initEventListeners() {
   }
 
   // Navegación limpia hacia y desde Bloques y Recreos
+  const settingsModal = document.getElementById('settingsModal');
+  const helpModal = document.getElementById('helpModal');
+  const teacherHoursModal = document.getElementById('teacherHoursModal');
+
+  const closeSettingsModal = () => {
+    if (settingsModal) settingsModal.classList.add('hidden');
+  };
+  const closeHelpModal = () => {
+    if (helpModal) helpModal.classList.add('hidden');
+  };
+  const closeTeacherHoursModal = () => {
+    if (teacherHoursModal) teacherHoursModal.classList.add('hidden');
+  };
+
+  // Menús desplegables (Exportar y Acciones de Curso)
+  const closeAllDropdowns = () => {
+    document.querySelectorAll('.dropdown-menu').forEach((menu) => menu.classList.add('hidden'));
+    document.querySelectorAll('.dropdown-trigger').forEach((trig) => trig.setAttribute('aria-expanded', 'false'));
+  };
+
+  const setupDropdown = (triggerId, menuId) => {
+    const trigger = document.getElementById(triggerId);
+    const menu = document.getElementById(menuId);
+    if (!trigger || !menu) return;
+    trigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = menu.classList.contains('hidden');
+      closeAllDropdowns();
+      if (willOpen) {
+        menu.classList.remove('hidden');
+        trigger.setAttribute('aria-expanded', 'true');
+      }
+    });
+    menu.addEventListener('click', (e) => {
+      if (e.target.closest('.dropdown-item')) {
+        closeAllDropdowns();
+        closeTopbarMenu();
+      }
+    });
+  };
+  setupDropdown('btnToggleExportMenu', 'exportDropdownMenu');
+  setupDropdown('btnToggleCourseActions', 'courseActionsMenu');
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.dropdown-wrap')) {
+      closeAllDropdowns();
+    }
+  });
+
+  // Modales: Configuración UTP, Guía Rápida y Horas Docentes
+  const btnOpenSettings = document.getElementById('btnOpenSettingsModal');
+  if (btnOpenSettings && settingsModal) {
+    btnOpenSettings.addEventListener('click', () => {
+      closeTopbarMenu();
+      closeAllDropdowns();
+      settingsModal.classList.remove('hidden');
+    });
+  }
+  ['btnCloseSettingsModal', 'btnCancelSettingsModal'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', closeSettingsModal);
+  });
+  if (settingsModal) {
+    settingsModal.addEventListener('click', (e) => {
+      if (e.target === settingsModal) closeSettingsModal();
+    });
+  }
+
+  const btnOpenHelp = document.getElementById('btnOpenHelpModal');
+  if (btnOpenHelp && helpModal) {
+    btnOpenHelp.addEventListener('click', () => {
+      closeTopbarMenu();
+      closeAllDropdowns();
+      helpModal.classList.remove('hidden');
+    });
+  }
+  ['btnCloseHelpModal', 'btnCancelHelpModal'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', closeHelpModal);
+  });
+  if (helpModal) {
+    helpModal.addEventListener('click', (e) => {
+      if (e.target === helpModal) closeHelpModal();
+    });
+  }
+
+  const btnOpenTeacherHours = document.getElementById('btnOpenTeacherHoursModal');
+  if (btnOpenTeacherHours && teacherHoursModal) {
+    btnOpenTeacherHours.addEventListener('click', () => {
+      closeAllDropdowns();
+      renderLiveTeacherHoursSidebar();
+      teacherHoursModal.classList.remove('hidden');
+    });
+  }
+  document.querySelectorAll('#hoursModalFilterBar .filter-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      ui.hoursModalFilter = chip.dataset.hoursFilter || 'ALL';
+      renderLiveTeacherHoursSidebar();
+    });
+  });
+  const hoursSearchInput = document.getElementById('hoursModalSearchInput');
+  if (hoursSearchInput) {
+    hoursSearchInput.addEventListener('input', () => renderLiveTeacherHoursSidebar());
+  }
+  ['btnCloseTeacherHoursModal', 'btnCancelTeacherHoursModal'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', closeTeacherHoursModal);
+  });
+  if (teacherHoursModal) {
+    teacherHoursModal.addEventListener('click', (e) => {
+      if (e.target === teacherHoursModal) closeTeacherHoursModal();
+    });
+  }
+
   const btnOpenBlocksTab = document.getElementById('btnOpenBlocksTab');
   if (btnOpenBlocksTab) {
     btnOpenBlocksTab.addEventListener('click', () => {
+      closeSettingsModal();
       switchTab('tab-bloques');
       renderPeriodsTab();
     });
@@ -72,7 +187,8 @@ function initEventListeners() {
   const btnBackFromBlocksTab = document.getElementById('btnBackFromBlocksTab');
   if (btnBackFromBlocksTab) {
     btnBackFromBlocksTab.addEventListener('click', () => {
-      switchTab('tab-manual');
+      switchTab('tab-calendario');
+      renderAll();
     });
   }
 
@@ -95,6 +211,7 @@ function initEventListeners() {
   const btnGoWorkloadSidebar = document.getElementById('btnGoToWorkloadFromSidebar');
   if (btnGoWorkloadSidebar) {
     btnGoWorkloadSidebar.addEventListener('click', () => {
+      closeTeacherHoursModal();
       switchTab('tab-profesores');
       renderAll();
     });
@@ -880,7 +997,7 @@ function initEventListeners() {
   const closeFreeTeachersModal = () => {
     if (freeTeachersModal) freeTeachersModal.classList.add('hidden');
   };
-  ['btnOpenFreeTeachersPanorama', 'btnOpenFreeTeachersFromView'].forEach((id) => {
+  ['btnOpenFreeTeachersPanorama', 'btnOpenFreeTeachersFromView', 'btnOpenFreeTeachersCourse'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', openFreeTeachersModal);
   });
@@ -897,6 +1014,35 @@ function initEventListeners() {
   const freePeriodSel = document.getElementById('freeSearchPeriodSelect');
   if (freeDaySel) freeDaySel.addEventListener('change', renderFreeTeachersResults);
   if (freePeriodSel) freePeriodSel.addEventListener('change', renderFreeTeachersResults);
+
+  // Planificador de Licencias (varios días) dentro del modal de Reemplazos
+  document.querySelectorAll('#replacementModeTabs .modal-mode-tab').forEach((tabBtn) => {
+    tabBtn.addEventListener('click', () => {
+      setReplacementModalMode(tabBtn.dataset.repMode);
+    });
+  });
+  const leaveTeacherSel = document.getElementById('leaveTeacherSelect');
+  if (leaveTeacherSel) {
+    leaveTeacherSel.addEventListener('change', () => renderLeaveReplacementPlan());
+  }
+  document.querySelectorAll('#leaveDaysPills input[type="checkbox"]').forEach((chk) => {
+    chk.addEventListener('change', () => renderLeaveReplacementPlan());
+  });
+  const btnLeaveAllDays = document.getElementById('btnLeaveSelectAllDays');
+  if (btnLeaveAllDays) {
+    btnLeaveAllDays.addEventListener('click', () => {
+      const checks = [...document.querySelectorAll('#leaveDaysPills input[type="checkbox"]')];
+      const allChecked = checks.every((c) => c.checked);
+      checks.forEach((c) => {
+        c.checked = !allChecked;
+      });
+      renderLeaveReplacementPlan();
+    });
+  }
+  const btnCopyLeaveWA = document.getElementById('btnCopyLeavePlanWhatsApp');
+  if (btnCopyLeaveWA) {
+    btnCopyLeaveWA.addEventListener('click', copyLeaveReplacementPlanWhatsApp);
+  }
 
   // Compartir horarios por WhatsApp
   const btnShareCourseWA = document.getElementById('btnShareCourseWhatsApp');
@@ -964,26 +1110,47 @@ function initEventListeners() {
         coSel.value = '';
         if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
       }
+      updateDirectModalDoubleBlockUI();
     });
+  }
+  const modalDirectCoSel = document.getElementById('modalDirectCoTeacherSelect');
+  if (modalDirectCoSel) {
+    modalDirectCoSel.addEventListener('change', updateDirectModalDoubleBlockUI);
   }
   const btnModalDirectAssign = document.getElementById('btnModalDirectAssign');
   if (btnModalDirectAssign) {
     btnModalDirectAssign.addEventListener('click', () => {
       if (!ui.modalTargetSlot) return;
+      const { courseId, dayIndex, periodId } = ui.modalTargetSlot;
       const subjVal = document.getElementById('modalDirectSubjectSelect')?.value || '';
       const teacherVal = document.getElementById('modalDirectTeacherSelect')?.value || '';
       const coTeacherVal = document.getElementById('modalDirectCoTeacherSelect')?.value || '';
+      const wantDouble = Boolean(document.getElementById('modalDirectDoubleBlock')?.checked);
+      const nextPeriod = wantDouble ? getNextAvailableClassPeriod(courseId, dayIndex, periodId) : null;
+
       if (
         assignDirectCourseSubjectTeacher(
-          ui.modalTargetSlot.courseId,
-          ui.modalTargetSlot.dayIndex,
-          ui.modalTargetSlot.periodId,
+          courseId,
+          dayIndex,
+          periodId,
           subjVal,
           teacherVal,
           '',
           coTeacherVal || null
         )
       ) {
+        if (nextPeriod) {
+          assignDirectCourseSubjectTeacher(
+            courseId,
+            dayIndex,
+            nextPeriod.id,
+            subjVal,
+            teacherVal,
+            '',
+            coTeacherVal || null
+          );
+          showToast(`⚡ Doble bloque asignado (${nextPeriod.label} incluido).`, 'success');
+        }
         closeQuickAssignModal();
         renderAll();
       }
@@ -1071,6 +1238,7 @@ function initEventListeners() {
   const btnLoadBase = document.getElementById('btnLoadBaseSchedule');
   if (btnLoadBase) {
     btnLoadBase.addEventListener('click', () => {
+      closeSettingsModal();
       if (typeof applyOfficial2027Preset === 'function') {
         applyOfficial2027Preset(true);
       }
@@ -1078,6 +1246,7 @@ function initEventListeners() {
   }
 
   document.getElementById('btnResetYearData').addEventListener('click', async () => {
+    closeSettingsModal();
     const proceed = await askConfirmSwal({
       title: `¿Vaciar horario y listas (${currentSchoolYear})?`,
       html: `Se dejarán en cero (<strong>0/38 bloques</strong>) los horarios y listas de asignaturas del año <strong>${escapeHtml(
@@ -1123,8 +1292,12 @@ function initEventListeners() {
       e.preventDefault();
       performRedo();
     } else if (e.key === 'Escape') {
+      closeAllDropdowns();
       closeQuickAssignModal();
       closeTeacherSlotAssignModal();
+      closeSettingsModal();
+      closeHelpModal();
+      closeTeacherHoursModal();
       const tdModal = document.getElementById('teacherDetailModal');
       if (tdModal) tdModal.classList.add('hidden');
       const cModal = document.getElementById('cloudConfigModal');
@@ -1168,7 +1341,12 @@ function initEventListeners() {
   };
 
   const btnOpenCloud = document.getElementById('btnOpenCloudModal');
-  if (btnOpenCloud) btnOpenCloud.addEventListener('click', openCloudModal);
+  if (btnOpenCloud) {
+    btnOpenCloud.addEventListener('click', () => {
+      closeSettingsModal();
+      openCloudModal();
+    });
+  }
 
   const btnCloseCloud = document.getElementById('btnCloseCloudModal');
   if (btnCloseCloud) btnCloseCloud.addEventListener('click', closeCloudModal);

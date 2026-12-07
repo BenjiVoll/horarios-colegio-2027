@@ -96,7 +96,7 @@
         <img src="assets/img/logo-colegio.png" alt="Christian College Logo" class="brand-logo" />
         <div>
           <h1>Christian College</h1>
-          <p class="subtitle">Sistema de Gestión de Horarios — Dirección y UTP (1º a 8º Básico)</p>
+          <p class="subtitle">Horarios Escolares · Dirección y UTP</p>
         </div>
       </div>
       <button
@@ -122,9 +122,18 @@
           <button type="button" class="btn-add-year" id="btnAddSchoolYear" title="Crear o clonar un nuevo Año Escolar">+</button>
         </div>
 
-        <div class="conflict-badge" id="globalConflictBadge" title="Estado de validación de topones en todo el colegio">
+        <div class="conflict-badge" id="globalConflictBadge" title="Estado de validación de topones en todo el colegio (clic para revisar)">
           <span class="dot ok"></span>
           <span id="globalConflictText">0 Topones</span>
+        </div>
+
+        <div class="topbar-undo-group">
+          <button class="btn btn-outline-light btn-sm btn-icon-compact" id="btnUndo" type="button" title="Deshacer (Ctrl+Z)" disabled>
+            ↩️
+          </button>
+          <button class="btn btn-outline-light btn-sm btn-icon-compact" id="btnRedo" type="button" title="Rehacer (Ctrl+Y)" disabled>
+            ↪️
+          </button>
         </div>
 
         <!-- Botón Principal para Guardar Cambios en la Base de Datos -->
@@ -134,20 +143,52 @@
       </div>
 
       <div class="topbar-secondary-actions" id="topbarSecondaryActions">
-        <button class="btn btn-outline-light btn-sm" id="btnUndo" title="Deshacer el último cambio realizado en el horario (Ctrl+Z)" disabled>
-          ↩️ Deshacer
+        <!-- Menú Unificado de Exportación -->
+        <div class="dropdown-wrap" id="exportDropdownWrap">
+          <button
+            class="btn btn-primary btn-sm dropdown-trigger"
+            id="btnToggleExportMenu"
+            type="button"
+            aria-expanded="false"
+            aria-haspopup="true"
+            title="Exportar horarios a PDF oficial o planilla de cálculo"
+          >
+            📤 Exportar ▾
+          </button>
+          <div class="dropdown-menu dropdown-menu-right hidden" id="exportDropdownMenu" role="menu">
+            <button class="dropdown-item" id="btnPrint" type="button" role="menuitem">
+              <span>📄</span>
+              <div>
+                <strong>Exportar PDF Oficial</strong>
+                <small>Cursos, profesores, sábana y 65/35</small>
+              </div>
+            </button>
+            <button class="dropdown-item" id="btnExportCSV" type="button" role="menuitem">
+              <span>📊</span>
+              <div>
+                <strong>Exportar Planilla (.csv)</strong>
+                <small>Compatible con Excel y Google Sheets</small>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <button
+          class="btn btn-outline-light btn-sm btn-icon-compact"
+          id="btnOpenSettingsModal"
+          type="button"
+          title="Configuración UTP: Bloques, Respaldos, Nube y Carga 2027"
+        >
+          ⚙️
         </button>
 
-        <button class="btn btn-outline-light btn-sm" id="btnRedo" title="Rehacer el último cambio deshecho (Ctrl+Y)" disabled>
-          ↪️ Rehacer
-        </button>
-
-        <button class="btn btn-outline-light btn-sm" id="btnExportCSV" title="Descargar planilla de horarios para abrir en planilla de cálculo">
-          📊 Exportar Planilla
-        </button>
-
-        <button class="btn btn-primary btn-sm" id="btnPrint" title="Generar y exportar documento PDF oficial con tamaño y diseño institucional exacto">
-          📄 Exportar PDF Oficial
+        <button
+          class="btn btn-outline-light btn-sm btn-icon-compact"
+          id="btnOpenHelpModal"
+          type="button"
+          title="Guía rápida de uso"
+        >
+          ❓
         </button>
 
         <!-- Indicador de Sesión Activa y Cierre de Sesión -->
@@ -162,25 +203,22 @@
     </div>
   </header>
 
-  <!-- Navegación Principal -->
+  <!-- Navegación Principal (5 vistas limpias de trabajo diario) -->
   <nav class="main-nav no-print">
     <button class="nav-tab active" data-tab="tab-calendario">
-      🗓️ Horario por Curso (1º a 8º)
+      🗓️ Horario por Curso
     </button>
     <button class="nav-tab" data-tab="tab-resumen">
-      📊 Panorama General (Todos los Cursos)
+      📊 Panorama General
     </button>
     <button class="nav-tab" data-tab="tab-profesor-vista">
       👨‍🏫 Horario por Profesor
     </button>
     <button class="nav-tab" data-tab="tab-profesores">
-      📑 Docentes y Carga (<span id="navCountProfesores">0</span>)
+      📑 Carga Docente (<span id="navCountProfesores">0</span>)
     </button>
     <button class="nav-tab" data-tab="tab-cursos">
       📚 Plan de Estudio (<span id="navCountCursos">0</span>)
-    </button>
-    <button class="nav-tab nav-tab-help" data-tab="tab-manual">
-      📖 Ayuda y Opciones UTP
     </button>
   </nav>
 
@@ -198,202 +236,166 @@
       </div>
     </div>
 
-    <!-- ==================== TAB 1: ASIGNADOR DE HORARIOS POR CURSO ==================== -->
+    <!-- ==================== TAB 1: HORARIO POR CURSO (ANCHO COMPLETO Y CLIC DIRECTO) ==================== -->
     <section id="tab-calendario" class="tab-panel active">
-      <div class="scheduler-layout">
-        <!-- Panel Lateral Izquierdo -->
-        <aside class="scheduler-sidebar no-print">
-          <div class="card sidebar-course-card">
-            <div class="card-header">
-              <h2>1. Seleccionar Curso</h2>
-            </div>
-            <div class="card-body">
-              <div class="course-quick-pills" id="courseQuickPills"></div>
-              <select id="selectActiveCourse" class="form-control form-control-lg hidden" style="margin-top:0.5rem; width:100%;"></select>
-              <div id="courseStaffSummary" class="course-staff-summary"></div>
-              <div id="courseProgressSummary" class="course-progress-box"></div>
-            </div>
+      <!-- Barra superior de selección de curso y estado -->
+      <div class="scheduler-top-bar no-print">
+        <div class="scheduler-course-switcher">
+          <div class="course-quick-pills course-pills-inline" id="courseQuickPills"></div>
+          <select id="selectActiveCourse" class="form-control form-control-sm hidden"></select>
+        </div>
+        <div class="scheduler-course-meta">
+          <div id="courseStaffSummary" class="course-staff-summary"></div>
+          <div id="courseProgressSummary" class="course-progress-inline"></div>
+        </div>
+      </div>
+
+      <!-- Calendario Principal a Ancho Completo -->
+      <div class="card calendar-card calendar-card-full">
+        <div class="calendar-toolbar">
+          <div class="calendar-toolbar-title">
+            <h2 id="calendarCourseTitle">Horario del Curso</h2>
+            <p id="calendarActiveSelectionHint" class="selection-hint no-print">
+              Haz clic en cualquier bloque para asignar o editar · Arrastra un bloque sobre otro para intercambiar.
+            </p>
           </div>
 
-          <div class="card sidebar-palette-card" id="sidebarPaletteCard">
-            <div class="card-header-flex">
-              <h2>2. Asignar en el Horario</h2>
-              <div class="palette-header-actions">
-                <button class="btn btn-xs btn-link" id="btnGoToCoursePlan" title="Ver el Plan de Estudio armado automáticamente desde este horario">
-                  📚 Ver Plan
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-xs btn-outline mobile-collapse-btn"
-                  id="btnTogglePaletteMobile"
-                  aria-expanded="true"
-                >
-                  ▾ Ocultar
-                </button>
-              </div>
+          <div class="calendar-action-strip no-print">
+            <div class="mode-toggle-group">
+              <button
+                id="btnSelectSwapMode"
+                class="btn btn-outline btn-sm mode-btn"
+                type="button"
+                title="Modo Mover / Intercambiar: toca 2 bloques para mover o hacer enroque"
+              >
+                🔄 Mover
+              </button>
+              <button
+                id="btnSelectEraser"
+                class="btn btn-outline btn-sm mode-btn"
+                type="button"
+                title="Modo Borrador: toca un bloque para vaciarlo rápidamente"
+              >
+                🧹 Borrador
+              </button>
             </div>
-            <div class="collapsible-card-content" id="paletteCardContent">
-              <div class="brush-builder-box" id="courseBrushBuilder">
-                <div class="brush-step-label">A. Elige Asignatura:</div>
-                <div id="brushSubjectChips" class="brush-subject-chips"></div>
-                <div id="brushCustomSubjectRow" class="brush-custom-row hidden">
-                  <input type="text" id="brushCustomSubjectInput" class="form-control form-control-sm" placeholder="Nombre ramo (Ej: Taller Lectura)" />
-                  <input type="text" id="brushCustomCodeInput" class="form-control form-control-sm" placeholder="Sigla" maxlength="6" style="max-width:78px;" />
-                </div>
 
-                <div class="brush-step-label" style="margin-top:0.5rem;" id="brushMainTeacherStepLabel">B. Elige Profesor(a):</div>
-                <select id="brushTeacherSelect" class="form-control form-control-sm"></select>
+            <button
+              class="btn btn-outline btn-sm"
+              id="btnOpenTeacherHoursModal"
+              type="button"
+              title="Ver qué profesores aún tienen horas faltantes en la semana para ir rellenando"
+            >
+              📊 Horas Docentes <span id="missingHoursToolbarBadge" class="toolbar-mini-badge hidden"></span>
+            </button>
 
-                <div id="brushCoTeacherToggleRow" style="margin-top:0.38rem;">
-                  <button type="button" id="btnShowBrushCoTeacher" class="brush-add-coteacher-btn">
-                    + 🤝 Agregar Co-docente / Apoyo SEP en sala
-                  </button>
-                </div>
-                <div id="brushCoTeacherBox" class="hidden" style="margin-top:0.42rem;">
-                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem;">
-                    <span class="brush-step-label" style="margin-bottom:0;" id="brushCoTeacherStepLabel">C. Co-docente en el mismo bloque:</span>
-                    <button type="button" id="btnHideBrushCoTeacher" class="btn-link-inline" style="font-size:0.71rem;">Quitar</button>
-                  </div>
-                  <select id="brushCoTeacherSelect" class="form-control form-control-sm">
-                    <option value="">— Sin co-docente en sala —</option>
-                  </select>
-                </div>
+            <button
+              class="btn btn-outline btn-sm"
+              id="btnOpenFreeTeachersCourse"
+              type="button"
+              title="Ver qué profesores están libres y disponibles en un día y bloque"
+            >
+              🧑‍🏫 Reemplazos
+            </button>
 
-                <div id="brushDualCycleNotice" class="direct-dual-hint hidden"></div>
+            <button
+              class="btn btn-outline btn-sm"
+              id="btnShareCourseWhatsApp"
+              type="button"
+              title="Copiar y compartir el horario de este curso por WhatsApp"
+            >
+              💬 WhatsApp
+            </button>
 
-                <button type="button" id="btnBrushToggleStatus" class="brush-status-btn" draggable="true"></button>
-              </div>
-
-              <div class="built-plan-mini-header">
-                <span>📋 Plan armado en este curso:</span>
-                <small id="builtPlanMiniCount">0 ramos</small>
-              </div>
-              <div id="courseSubjectsPalette" class="palette-list"></div>
-
-              <div class="eraser-box">
-                <button id="btnSelectSwapMode" class="palette-item swap-item" type="button">
-                  <span class="eraser-icon">🔄</span>
+            <div class="dropdown-wrap" id="courseActionsDropdownWrap">
+              <button
+                class="btn btn-outline btn-sm dropdown-trigger"
+                id="btnToggleCourseActions"
+                type="button"
+                aria-expanded="false"
+                aria-haspopup="true"
+                title="Más acciones para este curso y para todo el colegio"
+              >
+                ⋯ Acciones ▾
+              </button>
+              <div class="dropdown-menu dropdown-menu-right hidden" id="courseActionsMenu" role="menu">
+                <button class="dropdown-item" id="btnAutoFillCourse" type="button" role="menuitem">
+                  <span>🪄</span>
                   <div>
-                    <strong>Mover / Intercambiar</strong>
-                    <small>Toca 2 bloques para mover o hacer enroque (ideal táctil)</small>
+                    <strong>Autocompletar este curso</strong>
+                    <small>Ubica automáticamente las horas faltantes</small>
                   </div>
                 </button>
-                <button id="btnSelectEraser" class="palette-item eraser-item" type="button">
-                  <span class="eraser-icon">🧹</span>
+                <button class="dropdown-item" id="btnGoToCoursePlan" type="button" role="menuitem">
+                  <span>📚</span>
                   <div>
-                    <strong>Modo Borrador</strong>
-                    <small>Haz clic en un bloque del horario para vaciarlo</small>
+                    <strong>Ver Plan de Estudio</strong>
+                    <small>Revisar asignaturas, jefatura y asistente</small>
+                  </div>
+                </button>
+                <div class="dropdown-divider"></div>
+                <button class="dropdown-item dropdown-item-danger" id="btnClearCourseSchedule" type="button" role="menuitem">
+                  <span>🗑️</span>
+                  <div>
+                    <strong>Vaciar este curso</strong>
+                    <small>Deja en blanco solo el curso actual</small>
+                  </div>
+                </button>
+                <div class="dropdown-divider"></div>
+                <button class="dropdown-item" id="btnAutoFillAll" type="button" role="menuitem">
+                  <span>🚀</span>
+                  <div>
+                    <strong>Autocompletar todo el colegio</strong>
+                    <small>Completa horarios de 1º a 8º sin topones</small>
+                  </div>
+                </button>
+                <button class="dropdown-item dropdown-item-danger" id="btnClearAllSchedules" type="button" role="menuitem">
+                  <span>🧹</span>
+                  <div>
+                    <strong>Vaciar todos los cursos (1º a 8º)</strong>
+                    <small>Deja todos los horarios en 0/38</small>
                   </div>
                 </button>
               </div>
             </div>
           </div>
+        </div>
 
-          <div class="card sidebar-teacher-hours-card mobile-collapsible-card is-collapsed-mobile" id="sidebarTeacherHoursCard">
-            <div class="card-header-flex">
-              <h2>📊 Horas por Profesor (En Vivo)</h2>
-              <div class="palette-header-actions">
-                <button class="btn btn-xs btn-link" id="btnGoToWorkloadFromSidebar" type="button" title="Ver tabla completa de horas y proporción 65/35">
-                  📑 Detalle
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-xs btn-outline mobile-collapse-btn"
-                  id="btnToggleSidebarHoursMobile"
-                  aria-expanded="false"
-                >
-                  ▸ Mostrar
-                </button>
-              </div>
-            </div>
-            <div class="collapsible-card-content">
-              <p class="helper-text" style="padding-bottom:0.3rem;">
-                Revisa al instante cuántas horas lleva cada profesor a medida que los ubicas en el horario:
-              </p>
-              <div id="liveTeacherHoursList" class="live-teacher-hours-list"></div>
-            </div>
-          </div>
+        <!-- Barra flotante de selección activa (útil en tablet/móvil al hacer scroll) -->
+        <div id="mobileActiveSelectionBar" class="mobile-selection-bar hidden no-print">
+          <span id="mobileActiveSelectionText"></span>
+          <button type="button" class="btn btn-xs btn-outline" id="btnClearActiveSelection">✕ Soltar</button>
+        </div>
 
-          <div class="card sidebar-actions-card">
-            <div class="card-header">
-              <h2>3. Acciones de Este Curso</h2>
-            </div>
-            <div class="card-body">
-              <div class="stack-buttons">
-                <button class="btn btn-accent btn-block" id="btnAutoFillCourse">
-                  🪄 Autocompletar Horas Faltantes
-                </button>
-                <button class="btn btn-danger-outline btn-block btn-sm" id="btnClearCourseSchedule">
-                  🗑️ Vaciar Horario de Este Curso
-                </button>
+        <!-- Aviso de Carga 2027 / Observaciones de Tope de Jornada (38 bloques) -->
+        <div id="yearCargaNoticeBanner" class="carga-notice-banner hidden no-print"></div>
 
-                <details class="advanced-actions-details">
-                  <summary>⚙️ Acciones para todo el colegio (1º a 8º)</summary>
-                  <div class="stack-buttons" style="margin-top:0.55rem;">
-                    <button class="btn btn-primary btn-block btn-sm" id="btnAutoFillAll">
-                      🚀 Autocompletar Todos los Cursos
-                    </button>
-                    <button class="btn btn-danger-outline btn-block btn-sm" id="btnClearAllSchedules">
-                      🗑️ Vaciar Todos los Cursos
-                    </button>
-                  </div>
-                </details>
-              </div>
-            </div>
-          </div>
-        </aside>
+        <!-- Aviso pedagógico no bloqueante (3+ bloques seguidos de la misma asignatura) -->
+        <div id="coursePedagogicalAlert" class="pedagogical-alert-banner hidden no-print"></div>
 
-        <!-- Área Principal del Calendario del Curso -->
-        <div class="scheduler-main">
-          <div class="card calendar-card">
-            <div class="calendar-toolbar">
-              <div>
-                <h2 id="calendarCourseTitle">Horario del Curso</h2>
-                <p id="calendarActiveSelectionHint" class="selection-hint no-print">
-                  Selecciona una asignatura a la izquierda o haz clic directo en una celda para asignar.
-                </p>
-              </div>
-              <div class="legend no-print">
-                <span class="legend-item"><span class="legend-box free"></span> Libre</span>
-                <span class="legend-item"><span class="legend-box conflict"></span> Topón (Ocupado en otro curso)</span>
-                <span class="legend-item"><span class="legend-box unavailable"></span> No disponible / Viernes tarde</span>
-                <button class="btn btn-outline btn-xs" id="btnShareCourseWhatsApp" type="button" title="Copiar y compartir el horario de este curso por WhatsApp">
-                  💬 WhatsApp
-                </button>
-              </div>
-            </div>
+        <!-- Selector rápido de día para móvil (<= 768px) -->
+        <div class="mobile-day-bar no-print" id="courseMobileDayBar" role="tablist" aria-label="Seleccionar día">
+          <button type="button" class="mobile-day-btn active" data-day="0">Lun</button>
+          <button type="button" class="mobile-day-btn" data-day="1">Mar</button>
+          <button type="button" class="mobile-day-btn" data-day="2">Mié</button>
+          <button type="button" class="mobile-day-btn" data-day="3">Jue</button>
+          <button type="button" class="mobile-day-btn" data-day="4">Vie</button>
+          <button type="button" class="mobile-day-btn" data-day="ALL">📅 Semana</button>
+        </div>
 
-            <!-- Barra flotante de selección activa (útil en tablet/móvil al hacer scroll) -->
-            <div id="mobileActiveSelectionBar" class="mobile-selection-bar hidden no-print">
-              <span id="mobileActiveSelectionText"></span>
-              <button type="button" class="btn btn-xs btn-outline" id="btnClearActiveSelection">✕ Soltar</button>
-            </div>
+        <div class="table-responsive">
+          <table class="schedule-table" id="courseScheduleTable" data-mobile-day="0">
+            <thead>
+              <tr id="courseScheduleHeader"></tr>
+            </thead>
+            <tbody id="courseScheduleBody"></tbody>
+          </table>
+        </div>
 
-            <!-- Aviso de Carga 2027 / Observaciones de Tope de Jornada (38 bloques) -->
-            <div id="yearCargaNoticeBanner" class="carga-notice-banner hidden no-print"></div>
-
-            <!-- Aviso pedagógico no bloqueante (3+ bloques seguidos de la misma asignatura) -->
-            <div id="coursePedagogicalAlert" class="pedagogical-alert-banner hidden no-print"></div>
-
-            <!-- Selector rápido de día para móvil (<= 768px) -->
-            <div class="mobile-day-bar no-print" id="courseMobileDayBar" role="tablist" aria-label="Seleccionar día">
-              <button type="button" class="mobile-day-btn active" data-day="0">Lun</button>
-              <button type="button" class="mobile-day-btn" data-day="1">Mar</button>
-              <button type="button" class="mobile-day-btn" data-day="2">Mié</button>
-              <button type="button" class="mobile-day-btn" data-day="3">Jue</button>
-              <button type="button" class="mobile-day-btn" data-day="4">Vie</button>
-              <button type="button" class="mobile-day-btn" data-day="ALL">📅 Semana</button>
-            </div>
-
-            <div class="table-responsive">
-              <table class="schedule-table" id="courseScheduleTable" data-mobile-day="0">
-                <thead>
-                  <tr id="courseScheduleHeader"></tr>
-                </thead>
-                <tbody id="courseScheduleBody"></tbody>
-              </table>
-            </div>
-          </div>
+        <div class="calendar-footer-legend no-print">
+          <span class="legend-item"><span class="legend-box free"></span> Bloque libre (clic para asignar)</span>
+          <span class="legend-item"><span class="legend-box conflict"></span> Topón docente</span>
+          <span class="legend-item"><span class="legend-box unavailable"></span> Viernes tarde / No disponible</span>
         </div>
       </div>
     </section>
@@ -406,9 +408,9 @@
       <div class="card">
         <div class="panorama-toolbar">
           <div>
-            <h2 id="panoramaMainTitle">Panorama Comparativo de Todos los Cursos (1º a 8º Básico)</h2>
-            <p class="helper-text" style="padding:0; margin-top:0.2rem;">
-              Compara en paralelo qué asignatura y qué profesor están en cada curso a la misma hora. Haz clic en cualquier celda para editarla.
+            <h2 id="panoramaMainTitle">Panorama General (1º a 8º Básico)</h2>
+            <p class="helper-text" style="padding:0; margin-top:0.15rem;">
+              Haz clic en cualquier celda para asignar o editar directamente.
             </p>
           </div>
 
@@ -461,8 +463,8 @@
               <button class="btn btn-outline btn-sm" id="btnOpenTeacherFichaFromView" type="button" title="Abrir Ficha de Carga Horaria y Proporción 65/35">
                 📋 Ficha 65/35
               </button>
-              <button class="btn btn-outline btn-sm" id="btnToggleAvailabilityMode" type="button">
-                🔒 Marcar Horas No Disponibles
+              <button class="btn btn-outline btn-sm" id="btnToggleAvailabilityMode" type="button" title="Bloquear horas en las que el profesor no puede hacer clases">
+                🔒 No Disponibles
               </button>
             </div>
           </div>
@@ -506,8 +508,8 @@
       <div class="card">
         <div class="card-header-flex workload-toolbar">
           <div>
-            <h2>Resumen de Horas Asignadas por Profesor y Carga 65/35</h2>
-            <p class="helper-text">Coloca primero a los profesores en el calendario y revisa aquí automáticamente cuántas horas lleva cada uno en cada curso y su proporción 65/35.</p>
+            <h2>Carga Horaria Docente (65/35 y SEP)</h2>
+            <p class="helper-text">Conteo automático de horas en calendario, contrato y proporción 65/35.</p>
           </div>
           <div class="workload-toolbar-actions no-print">
             <input type="search" id="searchTeacherInput" class="form-control form-control-sm" placeholder="🔍 Buscar profesor, sigla o especialidad..." />
@@ -520,21 +522,19 @@
         <!-- Filtros Rápidos -->
         <div class="workload-filter-bar no-print" id="workloadFilterBar">
           <button type="button" class="filter-chip active" data-filter="ALL">Todos</button>
-          <button type="button" class="filter-chip" data-filter="WITH_HOURS">🗓️ Con horas en horario</button>
-          <button type="button" class="filter-chip" data-filter="NO_HOURS">⚪ Sin bloques aún (0h)</button>
-          <button type="button" class="filter-chip" data-filter="ALERT_65">⚠️ Sobre 65% Lectivo</button>
-          <button type="button" class="filter-chip" data-filter="SEP">🎯 Con SEP / Kº-CRA</button>
+          <button type="button" class="filter-chip" data-filter="MISSING_HOURS">⚠️ Con horas faltantes</button>
+          <button type="button" class="filter-chip" data-filter="COMPLETE_HOURS">✅ Horario completo</button>
+          <button type="button" class="filter-chip" data-filter="NO_HOURS">⚪ Sin clases aún (0h)</button>
+          <button type="button" class="filter-chip" data-filter="ALERT_65">🔴 Sobre 65% legal</button>
         </div>
 
         <div class="table-responsive">
           <table class="data-table workload-clean-table">
             <thead>
               <tr>
-                <th>Docente y Especialidad</th>
-                <th>Horas en Horario y Cursos</th>
-                <th>Contrato</th>
-                <th style="min-width:210px;">Proporción 65% Aula / 35% No Lect.</th>
-                <th>Estado</th>
+                <th>Profesor(a)</th>
+                <th style="min-width:260px;">Horas en Horario y Faltantes</th>
+                <th style="min-width:220px;">Contrato y Límite 65/35</th>
                 <th class="no-print" style="text-align:right;">Acciones</th>
               </tr>
             </thead>
@@ -563,8 +563,8 @@
         <div class="card">
           <div class="card-header-flex">
             <div>
-              <h2 id="coursePlanTitle">Plan de Estudio del Curso (Generado desde el Horario)</h2>
-              <p class="helper-text" id="coursePlanSubtitle">Este resumen se construye automáticamente con las asignaturas, profesores y bloques que asignas en <strong>🗓️ Horario por Curso</strong>.</p>
+              <h2 id="coursePlanTitle">Plan de Estudio del Curso</h2>
+              <p class="helper-text" id="coursePlanSubtitle">Se construye automáticamente desde los bloques asignados en <strong>Horario por Curso</strong>.</p>
             </div>
             <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
               <div id="coursePlanBadge" class="badge-pill">0 / 38 hrs</div>
@@ -719,7 +719,7 @@
             <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
               <span class="badge-pill" id="totalWeeklySlotsBadge">38 bloques semanales</span>
               <button type="button" class="btn btn-outline btn-xs no-print" id="btnBackFromBlocksTab">
-                ← Volver a Ayuda UTP
+                ← Volver al Horario
               </button>
             </div>
           </div>
@@ -742,138 +742,142 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 7: MANUAL DE USUARIO (DIRECCIÓN Y UTP) ==================== -->
-    <section id="tab-manual" class="tab-panel">
-      <div class="manual-container">
-        <div class="card">
-          <div class="card-header-flex">
-            <div>
-              <h2>📖 Manual de Usuario — Dirección y Jefatura de UTP</h2>
-              <p class="helper-text" style="padding:0; margin-top:0.2rem;">
-                Guía práctica paso a paso para administrar horarios, prevenir topones docentes, cambiar de año escolar y respaldar la información.
-              </p>
-            </div>
-            <button class="btn btn-primary btn-sm no-print" onclick="window.print()">🖨️ Imprimir este Manual</button>
-          </div>
-
-          <div class="manual-grid">
-            <!-- Paso 1 -->
-            <div class="manual-section">
-              <div class="manual-badge">1</div>
-              <h3>Asignación Directa y Co-docencia en Sala (3º y 4º Básico)</h3>
-              <p>Dirígete a <strong>🗓️ Horario por Curso (1º a 8º)</strong> o <strong>👨‍🏫 Horario por Profesor</strong>:</p>
-              <ol>
-                <li><strong>Asignación libre directo en el calendario:</strong> Toca cualquier celda del horario (sin necesidad de preconfigurar topes de horas) y elige directamente la <strong>Asignatura + Profesor disponible</strong>.</li>
-                <li><strong>Co-docencia en Lenguaje y Matemática (3º y 4º Básico — mismo bloque):</strong> En los cursos de <code>3º</code> y <code>4º</code>, presiona <strong><code>+ 🤝 Asignar Co-docente en sala</code></strong> en Lenguaje o Matemática (o elígelo en el pincel / celda) para que ambos profesores entren juntos en el mismo bloque, validando que ninguno tenga topón y sumando las horas a ambos.</li>
-                <li><strong>Revisión de horas en vivo:</strong> Observa el cuadro lateral <strong>📊 Horas por Profesor (En Vivo)</strong> o entra a <strong>📑 Docentes y Carga</strong> para revisar automáticamente cuántas horas lleva cada profesor.</li>
-                <li><strong>Intercambiar o borrar bloques:</strong> Arrastra un bloque sobre otro (o usa <strong>🔄 Mover / Intercambiar</strong>) para hacer enroques sin topones, y usa <code>✕</code> o <strong>🧹 Modo Borrador</strong> para liberar celdas.</li>
-              </ol>
-            </div>
-
-            <!-- Paso 2 -->
-            <div class="manual-section">
-              <div class="manual-badge">2</div>
-              <h3>Prevención de Topones y Conteo Automático de Horas</h3>
-              <p>El sistema impide topones reales sin trabar la planificación libre de la directiva:</p>
-              <ul>
-                <li><strong>Aviso visual en rojo (⛔ Topón):</strong> Al seleccionar un ramo/profesor, el calendario marca en rojo los bloques donde ese docente <strong>ya está haciendo clases en otro curso</strong>.</li>
-                <li><strong>Sin bloqueo por topes previos de horas:</strong> Puedes ubicar libremente a los profesores en el horario primero y revisar después el total exacto de horas pedagógicas y cronológicas de cada uno.</li>
-                <li><strong>Excepción automática para Talleres (T):</strong> El bloque de <em>Talleres Electivos / Rotativos</em> permite asignarse en paralelo en los cursos del mismo ciclo sin falso topón.</li>
-              </ul>
-            </div>
-
-            <!-- Paso 3 -->
-            <div class="manual-section">
-              <div class="manual-badge">3</div>
-              <h3>Cómo Vaciar, Reiniciar a Cero (0/38) o Sincronizar en la Nube</h3>
-              <p>En la barra superior derecha cuentas con controles seguros para gestionar el sistema en todos tus dispositivos:</p>
-              <ul>
-                <li><strong>Base de Datos en Tiempo Real (☁️ Nube Sincronizada):</strong> Cuando la base de datos en la nube está conectada, cualquier cambio que hagas (asignar un bloque, vaciar el horario de un curso o agregar un profesor) se guarda dinámicamente en internet y se refleja en cualquier otro computador (Windows o Mac) al instante.</li>
-                <li><strong>Reiniciar el tablero a cero (🧹 Reiniciar a Cero):</strong> Deja todos los cursos en blanco (<code>0/38</code> bloques) tanto en tu pantalla como en la nube, manteniendo listos los cursos (<code>1º</code> a <code>8º</code>), asignaturas y profesores para armar el horario desde cero.</li>
-                <li><strong>Vaciar un solo curso:</strong> En el panel izquierdo de <em>Acciones Rápidas</em> puedes presionar <strong>🗑️ Vaciar Horario de Este Curso</strong> para limpiar únicamente ese curso en todos los dispositivos.</li>
-                <li><strong>Autocompletado Inteligente (🪄 / 🚀):</strong> Si tienes bloques vacíos, presiona <strong>🪄 Autocompletar Horas Faltantes</strong> para que el sistema ubique automáticamente las horas pendientes sin ningún topón.</li>
-              </ul>
-            </div>
-
-            <!-- Paso 4 -->
-            <div class="manual-section">
-              <div class="manual-badge">4</div>
-              <h3>Cómo Usar el Panorama General y el Buscador de Profesor</h3>
-              <p>En la pestaña <strong>📊 Panorama General (Todos los Cursos)</strong>:</p>
-              <ul>
-                <li><strong>Vista por Día (Lunes a Viernes):</strong> Muestra los 8 cursos (<code>1º</code> a <code>8º</code>) uno al lado del otro con el nombre completo de la asignatura y del profesor en cada bloque, más una columna de verificación (<code>✅ Sin topón</code>).</li>
-                <li><strong>Vista Semana Compacta:</strong> Muestra los 38 bloques semanales de todos los cursos en una sola tabla ejecutiva.</li>
-                <li><strong>🔍 Destacar Profesor:</strong> Selecciona a cualquier docente en el filtro superior derecho para <strong>iluminar todos los bloques donde hace clases</strong> a lo largo de los cursos y verificar su distribución de un vistazo.</li>
-                <li><strong>Edición directa:</strong> Puedes hacer clic sobre cualquier celda del Panorama General para cambiar o asignar una clase en ese mismo instante.</li>
-              </ul>
-            </div>
-
-            <!-- Paso 5 -->
-            <div class="manual-section">
-              <div class="manual-badge">5</div>
-              <h3>Cómo Bloquear Horas en que un Profesor No Puede Asistir</h3>
-              <p>Si un profesor tiene restricción horaria (por ejemplo, asiste solo ciertos días o tiene horas administrativas fijas):</p>
-              <ol>
-                <li>Entra a la pestaña <strong>👨‍🏫 Horario por Profesor</strong> y elige al docente.</li>
-                <li>Haz clic en el botón <strong>🔒 Marcar Horas No Disponibles</strong>.</li>
-                <li>Haz clic sobre los bloques libres donde el profesor <strong>no puede tomar clases</strong> (quedarán marcados con candado).</li>
-                <li>Presiona <strong>Listo</strong>. Desde ese momento, el sistema impedirá asignarle clases en esos bloques.</li>
-              </ol>
-            </div>
-
-            <!-- Paso 6 -->
-            <div class="manual-section">
-              <div class="manual-badge">6</div>
-              <h3>Cómo Editar Profesores, Planes de Estudio e Imprimir</h3>
-              <ul>
-                <li><strong>Cambiar el profesor de una asignatura:</strong> Ve a <strong>📚 Plan de Estudio por Curso</strong>, elige el curso a la izquierda, presiona el botón <code>✏️</code> junto a la asignatura, selecciona al nuevo profesor y presiona <strong>Actualizar</strong>. El cambio se actualizará automáticamente en todo el horario.</li>
-                <li><strong>Revisar horas de contrato y proporción 65/35:</strong> En <strong>📑 Carga Docente (65/35 y SEP)</strong> puedes agregar profesores nuevos, editar sus horas SEP/PIE o abrir su <strong>📋 Ficha</strong> detallada.</li>
-                <li><strong>Confirmar cambios en la Nube (💾 Guardar Cambios):</strong> Cuando asignes o modifiques bloques, presiona el botón superior <strong>💾 Guardar Cambios</strong> (o <code>Ctrl + S</code>) para publicar los cambios en todos los dispositivos.</li>
-                <li><strong>Exportar PDF Oficial (📄):</strong> Presiona <strong>📄 Exportar PDF Oficial</strong> arriba a la derecha para descargar en formato vectorial exacto (A4, Carta u Oficio) cursos, profesores, sábana general o cuadro 65/35.</li>
-                <li><strong>Crear o clonar un nuevo Año Escolar (<code>+</code>):</strong> Junto al selector de año superior puedes presionar <strong><code>+</code></strong> para abrir un nuevo año escolar (ej. 2028) clonando automáticamente docentes, cursos y planes de estudio.</li>
-              </ul>
-            </div>
-          </div>
-
-          <!-- Panel de Herramientas Avanzadas y Respaldo (Separado de la vista principal para evitar clics accidentales) -->
-          <div class="admin-tools-panel no-print" style="margin-top:1.75rem; padding:1.25rem; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px;">
-            <h3 style="margin:0 0 0.4rem 0; font-size:1rem; color:#1a202c;">⚙️ Herramientas de Administración, Copias de Seguridad y Jornada</h3>
-            <p class="helper-text" style="padding:0; margin-bottom:1rem;">
-              Estas opciones están resguardadas aquí para mantener limpia la barra principal de trabajo diario y evitar reinicios accidentales.
-            </p>
-            <div style="display:flex; flex-wrap:wrap; gap:0.65rem; align-items:center;">
-              <button class="btn btn-outline btn-sm" id="btnOpenBlocksTab" type="button">
-                ⏰ Ver / Editar Bloques y Recreos de la Jornada
-              </button>
-              <button class="btn btn-outline btn-sm" id="btnExportJSON" type="button" title="Descargar copia de seguridad completa en formato .json">
-                📥 Descargar Copia de Seguridad (.json)
-              </button>
-              <label class="btn btn-outline btn-sm file-label" title="Cargar un archivo de respaldo previamente guardado">
-                📂 Restaurar desde Copia (.json)
-                <input type="file" id="inputImportJSON" accept=".json" hidden />
-              </label>
-              <button class="btn btn-outline btn-sm" id="btnOpenCloudModal" type="button" title="Ver estado de conexión con Firebase Realtime Database">
-                <span class="cloud-dot connected" id="cloudStatusDot"></span>
-                <span id="cloudStatusText">☁️ Estado de Base de Datos</span>
-              </button>
-              <button class="btn btn-primary btn-sm" id="btnLoadBaseSchedule" type="button" title="Vaciar datos anteriores y rellenar con la Nómina, Jefaturas, Asistentes y Carga Horaria Oficial 2027">
-                📋 Rellenar con Carga Horaria Oficial 2027
-              </button>
-              <button class="btn btn-danger-outline btn-sm" id="btnResetYearData" type="button" title="Vaciar todos los horarios y listas de ramos a cero (0/38) conservando la nómina docente 2027">
-                🧹 Vaciar Todo a Cero (0/38)
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
     <!-- Barra discreta de auditoría de último guardado -->
     <footer class="audit-status-bar no-print" id="lastSavedAuditBar">
       <span id="lastSavedAuditText">🕒 Sincronización institucional Christian College</span>
     </footer>
 
   </main>
+
+  <!-- Modal: Horas por Profesor y Horas Faltantes en la Semana -->
+  <div id="teacherHoursModal" class="modal-backdrop hidden no-print">
+    <div class="modal-dialog" style="max-width:640px;">
+      <div class="modal-header">
+        <h3>📊 Horas Docentes — Faltantes en la Semana</h3>
+        <button class="modal-close" id="btnCloseTeacherHoursModal" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="hours-modal-toolbar">
+          <div class="hours-filter-chips" id="hoursModalFilterBar">
+            <button type="button" class="filter-chip active" data-hours-filter="MISSING">⚠️ Faltan horas</button>
+            <button type="button" class="filter-chip" data-hours-filter="COMPLETE">✅ Completos</button>
+            <button type="button" class="filter-chip" data-hours-filter="ALL">Todos</button>
+          </div>
+          <input
+            type="search"
+            id="hoursModalSearchInput"
+            class="form-control form-control-sm"
+            placeholder="🔍 Buscar docente..."
+            style="max-width:210px;"
+          />
+        </div>
+        <div id="hoursModalSummaryBanner" class="hours-modal-summary"></div>
+        <div id="liveTeacherHoursList" class="live-teacher-hours-list live-teacher-hours-modal-list"></div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+        <button class="btn btn-primary btn-sm" id="btnGoToWorkloadFromSidebar" type="button">
+          📑 Abrir Carga 65/35 Completa
+        </button>
+        <button class="btn btn-outline btn-sm" id="btnCancelTeacherHoursModal" type="button">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Configuración UTP (Bloques, Respaldos, Nube y Carga 2027) -->
+  <div id="settingsModal" class="modal-backdrop hidden no-print">
+    <div class="modal-dialog" style="max-width:600px;">
+      <div class="modal-header">
+        <h3>⚙️ Configuración UTP y Respaldos</h3>
+        <button class="modal-close" id="btnCloseSettingsModal" type="button">✕</button>
+      </div>
+      <div class="modal-body settings-modal-body">
+        <div class="settings-section">
+          <h4>⏰ Jornada Escolar</h4>
+          <p class="settings-desc">Configura los bloques de clases, horarios de lunes a viernes y recreos.</p>
+          <div class="settings-actions-row">
+            <button class="btn btn-outline btn-sm" id="btnOpenBlocksTab" type="button">
+              ⏰ Ver / Editar Bloques y Recreos
+            </button>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h4>☁️ Base de Datos y Respaldos</h4>
+          <p class="settings-desc">Verifica la sincronización con Firebase o guarda/restaura una copia local en formato JSON.</p>
+          <div class="settings-actions-row">
+            <button class="btn btn-outline btn-sm" id="btnOpenCloudModal" type="button" title="Ver estado de conexión con Firebase Realtime Database">
+              <span class="cloud-dot connected" id="cloudStatusDot"></span>
+              <span id="cloudStatusText">☁️ Estado de Base de Datos</span>
+            </button>
+            <button class="btn btn-outline btn-sm" id="btnExportJSON" type="button" title="Descargar copia de seguridad completa en formato .json">
+              📥 Descargar Copia (.json)
+            </button>
+            <label class="btn btn-outline btn-sm file-label" title="Cargar un archivo de respaldo previamente guardado">
+              📂 Restaurar Copia (.json)
+              <input type="file" id="inputImportJSON" accept=".json" hidden />
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-section settings-section-danger">
+          <h4>📅 Datos del Año Escolar</h4>
+          <p class="settings-desc">Opciones avanzadas para inicializar o reiniciar por completo el año seleccionado.</p>
+          <div class="settings-actions-row">
+            <button class="btn btn-primary btn-sm" id="btnLoadBaseSchedule" type="button" title="Vaciar datos anteriores y rellenar con la Nómina, Jefaturas, Asistentes y Carga Horaria Oficial 2027">
+              📋 Cargar Nómina y Carga 2027
+            </button>
+            <button class="btn btn-danger-outline btn-sm" id="btnResetYearData" type="button" title="Vaciar todos los horarios y listas de ramos a cero (0/38) conservando la nómina docente">
+              🧹 Vaciar Todo a Cero (0/38)
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button class="btn btn-outline btn-sm" id="btnCancelSettingsModal" type="button">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Guía Rápida de Uso (?) -->
+  <div id="helpModal" class="modal-backdrop hidden no-print">
+    <div class="modal-dialog" style="max-width:720px;">
+      <div class="modal-header">
+        <h3>❓ Guía Rápida — Dirección y UTP</h3>
+        <button class="modal-close" id="btnCloseHelpModal" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="quick-help-grid">
+          <div class="quick-help-item">
+            <h4>1. Asignar y mover bloques</h4>
+            <p>Haz <strong>clic directo</strong> en cualquier celda del horario para elegir asignatura y profesor (o usa 1 clic con los ramos del curso). <strong>Arrastra</strong> un bloque sobre otro para intercambiar, o activa <strong>🔄 Mover</strong> / <strong>🧹 Borrador</strong>.</p>
+          </div>
+          <div class="quick-help-item">
+            <h4>2. Co-docencia (3º-4º) y SEP</h4>
+            <p>Al hacer clic en una celda puedes elegir un <strong>Co-docente / Apoyo SEP</strong> en el mismo bloque. Ambos quedan validados sin topones y suman sus horas automáticamente.</p>
+          </div>
+          <div class="quick-help-item">
+            <h4>3. Topones y horas en vivo</h4>
+            <p>El sistema bloquea topones reales en tiempo real. Presiona <strong>📊 Horas Docentes</strong> para ver cuántas horas lleva cada profesor o haz clic en el indicador superior de <strong>Topones</strong>.</p>
+          </div>
+          <div class="quick-help-item">
+            <h4>4. Panorama y reemplazos</h4>
+            <p>En <strong>📊 Panorama General</strong> compara los 8 cursos por día o semana completa y destaca a cualquier docente. Usa <strong>🧑‍🏫 Reemplazos</strong> para ver quién está libre en una hora exacta.</p>
+          </div>
+          <div class="quick-help-item">
+            <h4>5. Restricciones y carga 65/35</h4>
+            <p>En <strong>👨‍🏫 Horario por Profesor</strong> bloquea horas no disponibles con <strong>🔒</strong>. En <strong>📑 Carga Docente</strong> revisa la proporción legal 65/35, SEP, PIE y fichas individuales.</p>
+          </div>
+          <div class="quick-help-item">
+            <h4>6. Guardado, años y exportación</h4>
+            <p>Guarda en la nube con <strong>💾 Guardar</strong> (<code>Ctrl+S</code>), deshaz con <code>Ctrl+Z</code>, crea nuevos años con <strong><code>+</code></strong> y exporta PDF oficial o planilla desde <strong>📤 Exportar</strong>.</p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button class="btn btn-primary btn-sm" id="btnCancelHelpModal" type="button">Entendido</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Modal para Asignación Rápida y Directa al hacer clic en una celda -->
   <div id="cellAssignModal" class="modal-backdrop hidden no-print">
@@ -909,6 +913,10 @@
               </button>
             </div>
           </div>
+          <label id="modalDirectDoubleBlockRow" class="double-block-option hidden">
+            <input type="checkbox" id="modalDirectDoubleBlock" />
+            <span id="modalDirectDoubleBlockLabel">⚡ Asignar también en el bloque siguiente (doble hora)</span>
+          </label>
           <div id="modalDirectDualHint" class="direct-dual-hint hidden"></div>
         </div>
 
@@ -1229,36 +1237,78 @@
     </div>
   </div>
 
-  <!-- Modal Buscador de Reemplazos (¿Quién está libre en un bloque?) -->
+  <!-- Modal Buscador de Reemplazos y Planificador de Licencias -->
   <div id="freeTeachersModal" class="modal-backdrop hidden no-print">
-    <div class="modal-dialog" style="max-width:600px;">
+    <div class="modal-dialog" style="max-width:740px;">
       <div class="modal-header">
-        <h3>🧑‍🏫 Buscador de Reemplazos — Profesores Libres</h3>
+        <h3>🧑‍🏫 Reemplazos y Cobertura de Licencias</h3>
         <button class="modal-close" id="btnCloseFreeTeachersModal" type="button">✕</button>
       </div>
       <div class="modal-body form-stack">
-        <p class="helper-text" style="padding:0;">
-          Selecciona un día y bloque para ver qué docentes están <strong>libres y disponibles</strong> (sin clases ni bloqueo de disponibilidad) para cubrir un reemplazo.
-        </p>
-        <div class="form-row">
-          <div class="form-group">
-            <label for="freeSearchDaySelect">Día</label>
-            <select id="freeSearchDaySelect" class="form-control">
-              <option value="0">Lunes</option>
-              <option value="1">Martes</option>
-              <option value="2">Miércoles</option>
-              <option value="3">Jueves</option>
-              <option value="4">Viernes</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="freeSearchPeriodSelect">Bloque Horario</label>
-            <select id="freeSearchPeriodSelect" class="form-control"></select>
-          </div>
+        <!-- Sub-pestañas del modal -->
+        <div class="modal-mode-tabs" id="replacementModeTabs">
+          <button type="button" class="modal-mode-tab active" data-rep-mode="LEAVE">
+            🏥 Licencia de Profesor (por días)
+          </button>
+          <button type="button" class="modal-mode-tab" data-rep-mode="SLOT">
+            🔍 Quién está libre en 1 bloque
+          </button>
         </div>
-        <div id="freeTeachersResultsContainer" class="free-teachers-results"></div>
+
+        <!-- MODO 1: REEMPLAZOS POR LICENCIA DE PROFESOR -->
+        <div id="replacementLeavePanel" class="form-stack">
+          <div class="leave-controls-grid">
+            <div class="form-group">
+              <label for="leaveTeacherSelect">1. Profesor(a) con licencia</label>
+              <select id="leaveTeacherSelect" class="form-control"></select>
+            </div>
+            <div class="form-group">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.3rem;">
+                <label style="margin:0;">2. Días de licencia</label>
+                <button type="button" class="btn-link-inline" id="btnLeaveSelectAllDays" style="font-size:0.74rem;">Toda la semana</button>
+              </div>
+              <div class="leave-days-pills" id="leaveDaysPills">
+                <label class="leave-day-pill"><input type="checkbox" value="0" checked /><span>Lun</span></label>
+                <label class="leave-day-pill"><input type="checkbox" value="1" checked /><span>Mar</span></label>
+                <label class="leave-day-pill"><input type="checkbox" value="2" /><span>Mié</span></label>
+                <label class="leave-day-pill"><input type="checkbox" value="3" /><span>Jue</span></label>
+                <label class="leave-day-pill"><input type="checkbox" value="4" /><span>Vie</span></label>
+              </div>
+            </div>
+          </div>
+
+          <div id="leaveReplacementSummary" class="leave-summary-bar hidden"></div>
+          <div id="leaveReplacementResults" class="leave-results-container"></div>
+        </div>
+
+        <!-- MODO 2: BUSCADOR PUNTUAL POR 1 BLOQUE -->
+        <div id="replacementSlotPanel" class="form-stack hidden">
+          <p class="helper-text" style="padding:0;">
+            Selecciona un día y bloque para ver qué docentes están <strong>libres y disponibles</strong> para cubrir esa hora puntual.
+          </p>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="freeSearchDaySelect">Día</label>
+              <select id="freeSearchDaySelect" class="form-control">
+                <option value="0">Lunes</option>
+                <option value="1">Martes</option>
+                <option value="2">Miércoles</option>
+                <option value="3">Jueves</option>
+                <option value="4">Viernes</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="freeSearchPeriodSelect">Bloque Horario</label>
+              <select id="freeSearchPeriodSelect" class="form-control"></select>
+            </div>
+          </div>
+          <div id="freeTeachersResultsContainer" class="free-teachers-results"></div>
+        </div>
       </div>
-      <div class="modal-footer" style="justify-content:flex-end;">
+      <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+        <button class="btn btn-primary btn-sm" id="btnCopyLeavePlanWhatsApp" type="button">
+          💬 Copiar Plan de Reemplazos (WhatsApp)
+        </button>
         <button class="btn btn-outline btn-sm" id="btnCancelFreeTeachersModal" type="button">Cerrar</button>
       </div>
     </div>

@@ -128,9 +128,9 @@ function renderSchedulerTab() {
   quickPills.innerHTML = '';
 
   if (state.courses.length === 0) {
-    selectCourse.innerHTML = '<option value="">Sin cursos creados</option>';
-    document.getElementById('courseSubjectsPalette').innerHTML = '';
-    document.getElementById('courseScheduleBody').innerHTML = '';
+    if (selectCourse) selectCourse.innerHTML = '<option value="">Sin cursos creados</option>';
+    const bodyEl = document.getElementById('courseScheduleBody');
+    if (bodyEl) bodyEl.innerHTML = '';
     renderLiveTeacherHoursSidebar();
     return;
   }
@@ -199,20 +199,18 @@ function renderSchedulerTab() {
   const pct = maxWeeklySlots > 0 ? Math.min(100, Math.round((totalCourseAssignedBlocks / maxWeeklySlots) * 100)) : 0;
 
   document.getElementById('courseProgressSummary').innerHTML = `
-    <div style="display:flex; justify-content:space-between; font-weight:700;">
-      <span>Bloques en Horario (${currentSchoolYear}):</span>
-      <span>${totalCourseAssignedBlocks} / ${maxWeeklySlots} bloques (${pct}%)</span>
+    <div class="progress-inline-top">
+      <span class="progress-inline-label">${totalCourseAssignedBlocks} / ${maxWeeklySlots} bloques</span>
+      <span class="progress-inline-pct ${pct === 100 && maxWeeklySlots > 0 ? 'complete' : ''}">${pct}%</span>
     </div>
-    ${
-      coursePlannedTotal > 0 && coursePlannedTotal !== totalCourseAssignedBlocks
-        ? `<div style="font-size:0.74rem; color:${coursePlannedTotal > maxWeeklySlots ? '#dc2626' : '#475569'}; margin-top:2px; font-weight:600;">
-             Plan de carga del curso: ${coursePlannedTotal} hrs ${coursePlannedTotal > maxWeeklySlots ? `(⚠️ +${coursePlannedTotal - maxWeeklySlots}h sobre tope de ${maxWeeklySlots})` : ''}
-           </div>`
-        : ''
-    }
     <div class="progress-bar-track">
       <div class="progress-bar-fill ${pct === 100 && maxWeeklySlots > 0 ? 'complete' : ''}" style="width:${pct}%"></div>
     </div>
+    ${
+      coursePlannedTotal > maxWeeklySlots
+        ? `<div style="font-size:0.7rem; color:#dc2626; margin-top:2px; font-weight:600;">⚠️ Plan: ${coursePlannedTotal}h (+${coursePlannedTotal - maxWeeklySlots}h sobre tope)</div>`
+        : ''
+    }
   `;
 
   // Banner contextual para Carga 2027 y alertas de sobrecarga (> 38 bloques)
@@ -261,434 +259,16 @@ function renderSchedulerTab() {
     }
   }
 
-  // Renderizar Constructor Directo Ramo + Profesor (Paso A + Paso B)
-  const chipsContainer = document.getElementById('brushSubjectChips');
-  const customRow = document.getElementById('brushCustomSubjectRow');
-  const customSubjInput = document.getElementById('brushCustomSubjectInput');
-  const customCodeInput = document.getElementById('brushCustomCodeInput');
-  const brushTeacherSel = document.getElementById('brushTeacherSelect');
-  const brushCoTeacherSel = document.getElementById('brushCoTeacherSelect');
-  const brushDualNotice = document.getElementById('brushDualCycleNotice');
-  const btnBrushStatus = document.getElementById('btnBrushToggleStatus');
-
-  if (chipsContainer) {
-    const catalog = typeof SUBJECTS_CATALOG !== 'undefined' ? SUBJECTS_CATALOG : [];
-    chipsContainer.innerHTML =
-      catalog
-        .map((item) => {
-          const isAct = ui.brushSubjectCode === item.shortCode;
-          return `<button type="button" class="brush-chip-btn ${isAct ? 'active' : ''}" data-code="${escapeHtml(
-            item.shortCode
-          )}" title="${escapeHtml(item.subject)}">${escapeHtml(item.shortCode)}</button>`;
-        })
-        .join('') +
-      `<button type="button" class="brush-chip-btn ${ui.brushSubjectCode === 'CUSTOM' ? 'active' : ''}" data-code="CUSTOM" title="Escribir otra asignatura o taller">+ Otra</button>`;
-
-    chipsContainer.querySelectorAll('.brush-chip-btn').forEach((chipBtn) => {
-      chipBtn.addEventListener('click', () => {
-        const code = chipBtn.dataset.code;
-        ui.brushSubjectCode = code;
-        ui.brushShowCoTeacher = false;
-        ui.selectedPaletteReqId = 'BRUSH';
-        ui.selectedPaletteTeacherId = null;
-        ui.swapSourceSlot = null;
-
-        // Si este curso ya tenía un profesor / co-docente asignado a ese ramo, sugerirlo automáticamente
-        if (code !== 'CUSTOM') {
-          const existingReq = courseReqs.find((r) => normalizeTextForMatch(r.shortCode) === normalizeTextForMatch(code));
-          if (existingReq) {
-            if (existingReq.teacherId) {
-              ui.brushTeacherId = existingReq.teacherId;
-            }
-            ui.brushCoTeacherId = existingReq.coTeacherId || '';
-          } else if (code === 'T' || code === 'TE' || code === 'TR') {
-            const tallerProf = state.teachers.find((t) => t.isMultiCourseWorkshop);
-            if (tallerProf) ui.brushTeacherId = tallerProf.id;
-            ui.brushCoTeacherId = '';
-          } else {
-            ui.brushCoTeacherId = '';
-          }
-        }
-        renderSchedulerTab();
-      });
-    });
+  // Asegurar que no quede un modo de pincel huérfano activo
+  if (ui.selectedPaletteReqId && !['ERASER', 'SWAP'].includes(ui.selectedPaletteReqId)) {
+    ui.selectedPaletteReqId = null;
+    ui.selectedPaletteTeacherId = null;
   }
 
-  if (customRow) {
-    customRow.classList.toggle('hidden', ui.brushSubjectCode !== 'CUSTOM');
-    if (customSubjInput && customSubjInput.value !== ui.brushCustomSubject) {
-      customSubjInput.value = ui.brushCustomSubject;
-    }
-    if (customCodeInput && customCodeInput.value !== ui.brushCustomShortCode) {
-      customCodeInput.value = ui.brushCustomShortCode;
-    }
+  const btnEraser = document.getElementById('btnSelectEraser');
+  if (btnEraser) {
+    btnEraser.classList.toggle('selected', ui.selectedPaletteReqId === 'ERASER');
   }
-
-  if (brushTeacherSel) {
-    brushTeacherSel.innerHTML = state.teachers
-      .map((t) => {
-        const hrs = getAssignedHoursForTeacher(t.id);
-        return `<option value="${t.id}" ${t.id === ui.brushTeacherId ? 'selected' : ''}>[${escapeHtml(
-          t.initials
-        )}] ${escapeHtml(t.name)} (${hrs}h)</option>`;
-      })
-      .join('');
-  }
-
-  const brushPayloadPreview = getActiveBrushPayload();
-  const isCoTeach34Brush = brushPayloadPreview
-    ? canCourseSubjectHaveCoTeacher34(activeCourse, brushPayloadPreview.subject, brushPayloadPreview.shortCode)
-    : false;
-
-  const mainStepLabel = document.getElementById('brushMainTeacherStepLabel');
-  const coToggleRow = document.getElementById('brushCoTeacherToggleRow');
-  const coBox = document.getElementById('brushCoTeacherBox');
-  const coStepLabel = document.getElementById('brushCoTeacherStepLabel');
-  const btnHideCo = document.getElementById('btnHideBrushCoTeacher');
-  const showCoBox = Boolean(ui.brushCoTeacherId || ui.brushShowCoTeacher || ui.brushSubjectCode === 'EF' || isCoTeach34Brush);
-  if (mainStepLabel) {
-    mainStepLabel.textContent = isCoTeach34Brush ? 'B. 1º Profesor(a) en el bloque:' : 'B. Elige Profesor(a):';
-  }
-  if (coToggleRow && coBox) {
-    coToggleRow.classList.toggle('hidden', showCoBox);
-    coBox.classList.toggle('hidden', !showCoBox);
-  }
-  if (coStepLabel) {
-    coStepLabel.textContent = isCoTeach34Brush
-      ? 'C. 2º Profesor(a) en el bloque (Co-docencia 3º-4º):'
-      : 'C. Co-docente / Apoyo SEP en sala:';
-  }
-  if (btnHideCo) {
-    btnHideCo.classList.toggle('hidden', isCoTeach34Brush);
-  }
-
-  if (brushCoTeacherSel) {
-    brushCoTeacherSel.innerHTML =
-      `<option value="">${isCoTeach34Brush ? '— Elegir 2º profesor(a) para el bloque —' : '— Sin co-docente en este bloque —'}</option>` +
-      state.teachers
-        .filter((t) => !t.isMultiCourseWorkshop && t.id !== ui.brushTeacherId)
-        .map((t) => {
-          const hrs = getAssignedHoursForTeacher(t.id);
-          return `<option value="${t.id}" ${t.id === ui.brushCoTeacherId ? 'selected' : ''}>👥 [${escapeHtml(
-            t.initials
-          )}] ${escapeHtml(t.name)} (${hrs}h)</option>`;
-        })
-        .join('');
-  }
-
-  const brushPayload = getActiveBrushPayload();
-  if (brushDualNotice && brushPayload) {
-    if (isCoTeach34Brush) {
-      brushDualNotice.textContent =
-        '👥 Co-docencia 3º y 4º Básico: los 2 profesores seleccionados arriba quedarán juntos en el mismo bloque de Lenguaje / Matemática.';
-      brushDualNotice.classList.remove('hidden');
-    } else {
-      brushDualNotice.classList.add('hidden');
-    }
-  }
-
-  if (btnBrushStatus && brushPayload) {
-    const isBrushOn = ui.selectedPaletteReqId === 'BRUSH';
-    const coNote = brushPayload.coTeacher ? ` + 🤝 ${escapeHtml(brushPayload.coTeacher.initials)} (SEP)` : '';
-    btnBrushStatus.classList.toggle('is-painting', isBrushOn);
-    btnBrushStatus.innerHTML = isBrushOn
-      ? `🖌️ <strong>Pintando:</strong> [${escapeHtml(brushPayload.shortCode)}] ${escapeHtml(
-          brushPayload.subject
-        )} — ${escapeHtml(brushPayload.teacher.name)} (${escapeHtml(
-          brushPayload.teacher.initials
-        )})${coNote}<div style="font-size:0.69rem; font-weight:600; opacity:0.92; margin-top:2px;">Haz clic en los bloques del calendario · Toca aquí para soltar pincel</div>`
-      : `▶️ <strong>Usar este pincel:</strong> [${escapeHtml(brushPayload.shortCode)}] ${escapeHtml(
-          brushPayload.subject
-        )} — ${escapeHtml(brushPayload.teacher.initials)}${coNote} (Clic para activar)`;
-  }
-
-  // Lista resumen del Plan de Estudio que se va armando en este curso
-  const miniCountEl = document.getElementById('builtPlanMiniCount');
-  if (miniCountEl) {
-    miniCountEl.textContent = `${courseReqs.length} ramo(s) · ${totalCourseAssignedBlocks}h`;
-  }
-
-  const paletteEl = document.getElementById('courseSubjectsPalette');
-  paletteEl.innerHTML = '';
-
-  if (courseReqs.length === 0) {
-    paletteEl.innerHTML = `
-      <div style="padding:0.65rem 0.75rem; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:8px; font-size:0.77rem; color:#475569; line-height:1.4;">
-        ✨ <strong>Curso en blanco (0 bloques):</strong> Elige <strong>Asignatura + Profesor</strong> arriba y haz clic en las celdas del horario (o toca cualquier celda directamente). El Plan de Estudio se irá armando solo aquí.
-      </div>
-    `;
-  }
-
-  courseReqs.forEach((req) => {
-    const isCoTeach34 = canCourseSubjectHaveCoTeacher34(activeCourse, req.subject, req.shortCode);
-    const coTeacher = req.coTeacherId ? state.teachers.find((t) => t.id === req.coTeacherId) : null;
-    const assigned = getAssignedHoursForRequirement(req.id);
-
-    if (isCoTeach34 || coTeacher) {
-      const t1 = state.teachers.find((t) => t.id === req.teacherId);
-      const isCardSelected = ui.selectedPaletteReqId === req.id;
-      const isEditingCo = ui.paletteSecondTeacherOpenReqId === req.id;
-
-      const card = document.createElement('div');
-      card.className = `palette-dual-card ${isCardSelected ? 'has-active-selection' : ''}`;
-
-      const coSelectorHtml = isEditingCo
-        ? `
-          <div class="palette-inline-second-box">
-            <select class="form-control form-control-sm js-co-teacher-sel">
-              <option value="">— Sin 2º profesor en el bloque —</option>
-              ${state.teachers
-                .filter((x) => !x.isMultiCourseWorkshop && x.id !== req.teacherId)
-                .map(
-                  (x) =>
-                    `<option value="${x.id}" ${req.coTeacherId === x.id ? 'selected' : ''}>👥 [${escapeHtml(
-                      x.initials
-                    )}] ${escapeHtml(x.name)} (${getAssignedHoursForTeacher(x.id)}h)</option>`
-                )
-                .join('')}
-            </select>
-            <button type="button" class="btn btn-primary btn-xs js-save-co-t">OK</button>
-            <button type="button" class="btn btn-outline btn-xs js-cancel-co-t">✕</button>
-          </div>
-        `
-        : '';
-
-      card.innerHTML = `
-        <div class="palette-dual-top">
-          <div class="palette-dual-title-wrap">
-            <span class="color-swatch" style="background:${t1 ? t1.color : '#2563eb'}; width:26px; height:26px;">${escapeHtml(
-        req.shortCode || 'RAMO'
-      )}</span>
-            <div class="palette-info">
-              <div class="palette-subject">${escapeHtml(req.subject)}</div>
-              <span class="palette-dual-badge">${
-                isCoTeach34 ? '👥 3º-4º · 2 Prof. en el bloque' : '🤝 Co-docencia SEP'
-              }</span>
-            </div>
-          </div>
-          <span class="palette-hours ${req.isManualPlan && assigned < req.hoursPerWeek ? 'pending' : 'done'}">${
-        req.isManualPlan ? `${assigned}/${req.hoursPerWeek}h` : `${assigned}h`
-      }</span>
-        </div>
-
-        <div class="palette-dual-teachers">
-          ${
-            coTeacher
-              ? `
-                <div class="palette-teacher-subrow">
-                  <button type="button" class="palette-teacher-subbtn js-sel-with-co ${isCardSelected ? 'selected' : ''}" draggable="true" title="Haz clic para ubicar bloques con los 2 profesores juntos en la sala">
-                    <span class="palette-teacher-subbtn-left">
-                      <span class="teacher-initials-badge" style="background:${t1 ? t1.color : '#64748b'}; min-width:22px; height:19px; font-size:0.64rem;">${
-                  t1 ? escapeHtml(t1.initials) : '?'
-                }</span>
-                      <span style="font-size:0.72rem; color:#0f766e; font-weight:800;">+</span>
-                      <span class="teacher-initials-badge" style="background:${coTeacher.color}; min-width:22px; height:19px; font-size:0.64rem;">${escapeHtml(
-                  coTeacher.initials
-                )}</span>
-                      <span class="palette-teacher-subbtn-name">${t1 ? escapeHtml(t1.name.split(' ')[0]) : ''} + ${escapeHtml(
-                  coTeacher.name.split(' ')[0]
-                )}</span>
-                    </span>
-                    <span class="palette-teacher-subbtn-hrs">${assigned}h</span>
-                  </button>
-                  <button type="button" class="btn btn-outline btn-xs js-open-co-t" title="Cambiar o quitar el 2º profesor del bloque">✏️</button>
-                </div>
-              `
-              : `
-                <div class="palette-teacher-subrow">
-                  <button type="button" class="palette-teacher-subbtn js-sel-solo ${isCardSelected ? 'selected' : ''}" draggable="true" title="Haz clic para ubicar bloques en el horario">
-                    <span class="palette-teacher-subbtn-left">
-                      <span class="teacher-initials-badge" style="background:${t1 ? t1.color : '#64748b'}; min-width:24px; height:19px; font-size:0.66rem;">${
-                  t1 ? escapeHtml(t1.initials) : '?'
-                }</span>
-                      <span class="palette-teacher-subbtn-name">${t1 ? escapeHtml(t1.name) : 'Sin prof. 1'}</span>
-                    </span>
-                    <span class="palette-teacher-subbtn-hrs">${assigned}h</span>
-                  </button>
-                </div>
-                ${
-                  !isEditingCo
-                    ? `<button type="button" class="palette-add-second-btn js-open-co-t">+ 👥 Asignar 2º Profesor en el bloque (Co-docencia)</button>`
-                    : ''
-                }
-              `
-          }
-          ${coSelectorHtml}
-        </div>
-      `;
-
-      const btnWithCo = card.querySelector('.js-sel-with-co');
-      if (btnWithCo && t1 && coTeacher) {
-        btnWithCo.addEventListener('click', () => {
-          if (isCardSelected) {
-            ui.selectedPaletteReqId = null;
-            ui.selectedPaletteTeacherId = null;
-          } else {
-            ui.selectedPaletteReqId = req.id;
-            ui.selectedPaletteTeacherId = t1.id;
-            ui.selectedPaletteCoMode = 'WITH_CO';
-            ui.brushSubjectCode = req.shortCode;
-            ui.brushTeacherId = t1.id;
-            ui.brushCoTeacherId = coTeacher.id;
-          }
-          ui.swapSourceSlot = null;
-          renderSchedulerTab();
-        });
-        btnWithCo.addEventListener('dragstart', (e) => {
-          e.dataTransfer.setData(
-            'text/plain',
-            JSON.stringify({ type: 'PALETTE_REQ', reqId: req.id, teacherId: t1.id, coTeacherId: coTeacher.id })
-          );
-          ui.selectedPaletteReqId = req.id;
-          ui.selectedPaletteTeacherId = t1.id;
-          ui.selectedPaletteCoMode = 'WITH_CO';
-          setTimeout(() => renderCourseCalendarGrid(), 10);
-        });
-      }
-
-      const btnSolo = card.querySelector('.js-sel-solo');
-      if (btnSolo && t1) {
-        btnSolo.addEventListener('click', () => {
-          if (isCardSelected) {
-            ui.selectedPaletteReqId = null;
-            ui.selectedPaletteTeacherId = null;
-          } else {
-            ui.selectedPaletteReqId = req.id;
-            ui.selectedPaletteTeacherId = t1.id;
-            ui.selectedPaletteCoMode = 'SOLO';
-            ui.brushSubjectCode = req.shortCode;
-            ui.brushTeacherId = t1.id;
-            ui.brushCoTeacherId = '';
-          }
-          ui.swapSourceSlot = null;
-          renderSchedulerTab();
-        });
-        btnSolo.addEventListener('dragstart', (e) => {
-          e.dataTransfer.setData(
-            'text/plain',
-            JSON.stringify({ type: 'PALETTE_REQ', reqId: req.id, teacherId: t1.id, coTeacherId: null })
-          );
-          ui.selectedPaletteReqId = req.id;
-          ui.selectedPaletteTeacherId = t1.id;
-          ui.selectedPaletteCoMode = 'SOLO';
-          setTimeout(() => renderCourseCalendarGrid(), 10);
-        });
-      }
-
-      const btnOpenCo = card.querySelector('.js-open-co-t');
-      if (btnOpenCo) {
-        btnOpenCo.addEventListener('click', (e) => {
-          e.stopPropagation();
-          ui.paletteSecondTeacherOpenReqId = ui.paletteSecondTeacherOpenReqId === req.id ? null : req.id;
-          renderSchedulerTab();
-        });
-      }
-
-      const btnSaveCo = card.querySelector('.js-save-co-t');
-      if (btnSaveCo) {
-        btnSaveCo.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const selEl = card.querySelector('.js-co-teacher-sel');
-          const chosenId = selEl ? selEl.value : '';
-          const res = setRequirementCoTeacherQuick(req.id, chosenId, true);
-          if (res.ok) {
-            ui.paletteSecondTeacherOpenReqId = null;
-            if (chosenId) {
-              ui.selectedPaletteReqId = req.id;
-              ui.selectedPaletteTeacherId = req.teacherId;
-              ui.selectedPaletteCoMode = 'WITH_CO';
-              ui.brushSubjectCode = req.shortCode;
-              ui.brushTeacherId = req.teacherId;
-              ui.brushCoTeacherId = chosenId;
-              const chosenT = state.teachers.find((x) => x.id === chosenId);
-              const skipNote = res.skipped > 0 ? ` (${res.skipped} bloque(s) tenían topón y quedaron solo con titular)` : '';
-              showToast(
-                `🤝 Co-docencia activada con ${chosenT ? chosenT.name : 'docente'} en ${req.subject}${
-                  res.applied > 0 ? ` (${res.applied} bloque(s) actualizados en sala)` : ''
-                }${skipNote}.`,
-                'success'
-              );
-            } else {
-              ui.selectedPaletteCoMode = 'SOLO';
-              ui.brushCoTeacherId = '';
-              showToast(`Se quitó el co-docente de ${req.subject}.`, 'info');
-            }
-            renderAll();
-          }
-        });
-      }
-
-      const btnCancelCo = card.querySelector('.js-cancel-co-t');
-      if (btnCancelCo) {
-        btnCancelCo.addEventListener('click', (e) => {
-          e.stopPropagation();
-          ui.paletteSecondTeacherOpenReqId = null;
-          renderSchedulerTab();
-        });
-      }
-
-      paletteEl.appendChild(card);
-      return;
-    }
-
-    const teacher = state.teachers.find((t) => t.id === req.teacherId);
-    const isSelected = ui.selectedPaletteReqId === req.id;
-    const color = teacher ? teacher.color : '#64748b';
-    const initials = teacher ? teacher.initials : '—';
-    const fixedDayLabel =
-      req.fixedDayIndex !== undefined && req.fixedDayIndex !== null && req.fixedDayIndex !== ''
-        ? DAYS[Number(req.fixedDayIndex)]?.name || ''
-        : '';
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `palette-item ${isSelected ? 'selected' : ''}`;
-    btn.draggable = true;
-    btn.innerHTML = `
-      <div class="palette-item-left">
-        <span class="color-swatch" style="background:${color}">${escapeHtml(req.shortCode || initials)}</span>
-        <div class="palette-info">
-          <div class="palette-subject">
-            ${escapeHtml(req.subject)}
-            ${fixedDayLabel ? `<span class="palette-dual-badge" style="margin-left:3px;">📅 ${escapeHtml(fixedDayLabel)}</span>` : ''}
-          </div>
-          <div class="palette-teacher">👨‍🏫 ${teacher ? `${escapeHtml(teacher.name)} (${escapeHtml(initials)})` : 'Sin prof.'}</div>
-          ${coTeacher ? `<div class="palette-teacher" style="color:#0f766e; font-weight:600;">🤝 ${escapeHtml(coTeacher.name)} (${escapeHtml(coTeacher.initials)})</div>` : ''}
-        </div>
-      </div>
-      <span class="palette-hours ${req.isManualPlan && assigned < req.hoursPerWeek ? 'pending' : 'done'}">${
-      req.isManualPlan ? `${assigned}/${req.hoursPerWeek}h` : `${assigned}h`
-    }</span>
-    `;
-
-    btn.addEventListener('click', () => {
-      if (ui.selectedPaletteReqId === req.id) {
-        ui.selectedPaletteReqId = null;
-        ui.selectedPaletteTeacherId = null;
-      } else {
-        ui.selectedPaletteReqId = req.id;
-        ui.selectedPaletteTeacherId = req.teacherId;
-        if (teacher) ui.brushTeacherId = teacher.id;
-        ui.brushCoTeacherId = req.coTeacherId || '';
-      }
-      ui.swapSourceSlot = null;
-      renderSchedulerTab();
-    });
-
-    btn.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData(
-        'text/plain',
-        JSON.stringify({ type: 'PALETTE_REQ', reqId: req.id, teacherId: req.teacherId })
-      );
-      ui.selectedPaletteReqId = req.id;
-      ui.selectedPaletteTeacherId = req.teacherId;
-      setTimeout(() => renderCourseCalendarGrid(), 10);
-    });
-
-    paletteEl.appendChild(btn);
-  });
-
-  document.getElementById('btnSelectEraser').classList.toggle('selected', ui.selectedPaletteReqId === 'ERASER');
   const btnSwapMode = document.getElementById('btnSelectSwapMode');
   if (btnSwapMode) {
     btnSwapMode.classList.toggle('selected', ui.selectedPaletteReqId === 'SWAP');
@@ -699,7 +279,7 @@ function renderSchedulerTab() {
   const mobileBarText = document.getElementById('mobileActiveSelectionText');
 
   if (ui.selectedPaletteReqId === 'ERASER') {
-    hintEl.textContent = '🧹 Modo Borrador activo: haz clic sobre cualquier bloque asignado para vaciarlo.';
+    if (hintEl) hintEl.textContent = '🧹 Modo Borrador activo: haz clic sobre cualquier bloque asignado para vaciarlo.';
     if (mobileBar && mobileBarText) {
       mobileBarText.textContent = '🧹 Modo Borrador activo — toca un bloque para vaciarlo';
       mobileBar.classList.remove('hidden');
@@ -709,44 +289,23 @@ function renderSchedulerTab() {
       const srcAssign = state.assignments[slotKey(ui.swapSourceSlot.courseId, ui.swapSourceSlot.dayIndex, ui.swapSourceSlot.periodId)];
       const srcDayName = DAYS[ui.swapSourceSlot.dayIndex]?.name || '';
       const srcLabel = srcAssign ? `${srcAssign.shortCode || srcAssign.subject} (${srcDayName})` : 'Bloque seleccionado';
-      hintEl.textContent = `🔄 Moviendo ${srcLabel}: ahora toca el bloque de destino (libre para mover, u ocupado para intercambiar).`;
+      if (hintEl) hintEl.textContent = `🔄 Moviendo ${srcLabel}: ahora toca el bloque de destino (libre para mover, u ocupado para intercambiar).`;
       if (mobileBar && mobileBarText) {
         mobileBarText.textContent = `🔄 Moviendo ${srcLabel} → toca destino`;
         mobileBar.classList.remove('hidden');
       }
     } else {
-      hintEl.textContent = '🔄 Modo Mover / Intercambiar activo: toca primero el bloque asignado que deseas mover o cambiar de hora.';
+      if (hintEl) hintEl.textContent = '🔄 Modo Mover / Intercambiar activo: toca primero el bloque asignado que deseas mover o cambiar de hora.';
       if (mobileBar && mobileBarText) {
         mobileBarText.textContent = '🔄 Modo Mover: toca el 1º bloque a mover';
         mobileBar.classList.remove('hidden');
       }
     }
-  } else if (ui.selectedPaletteReqId === 'BRUSH' && brushPayload) {
-    const totalTeacherHrs = getAssignedHoursForTeacher(brushPayload.teacherId);
-    hintEl.textContent = `🖌️ Pintando: ${brushPayload.subject} — ${brushPayload.teacher.name} (${brushPayload.teacher.initials} · lleva ${totalTeacherHrs}h en total). Haz clic en las celdas del horario para ir armando el Plan de Estudio.`;
-    if (mobileBar && mobileBarText) {
-      mobileBarText.textContent = `🖌️ ${brushPayload.shortCode} · ${brushPayload.teacher.initials} (${totalTeacherHrs}h)`;
-      mobileBar.classList.remove('hidden');
-    }
-  } else if (ui.selectedPaletteReqId) {
-    const selReq = state.requirements.find((r) => r.id === ui.selectedPaletteReqId);
-    const activeTeacherId = ui.selectedPaletteTeacherId || (selReq ? selReq.teacherId : null);
-    const selTeacher = activeTeacherId ? state.teachers.find((t) => t.id === activeTeacherId) : null;
-    const totalTeacherHrs = selTeacher ? getAssignedHoursForTeacher(selTeacher.id) : 0;
-    hintEl.textContent = selReq
-      ? `📌 Asignando: ${selReq.subject} — ${
-          selTeacher ? `${selTeacher.name} (${selTeacher.initials} · lleva ${totalTeacherHrs}h en total)` : ''
-        } (Solo se bloquean topones en rojo).`
-      : '';
-    if (mobileBar && mobileBarText && selReq) {
-      mobileBarText.textContent = `📌 ${selReq.shortCode || selReq.subject} · ${
-        selTeacher ? `${selTeacher.initials} (${totalTeacherHrs}h)` : ''
-      }`;
-      mobileBar.classList.remove('hidden');
-    }
   } else {
-    hintEl.textContent =
-      '💡 Elige Asignatura y Profesor en el panel izquierdo (o toca cualquier celda del calendario) para ir armando el horario y su Plan de Estudio.';
+    if (hintEl) {
+      hintEl.textContent =
+        'Haz clic en cualquier bloque para asignar o editar · Arrastra un bloque sobre otro para intercambiar.';
+    }
     if (mobileBar) mobileBar.classList.add('hidden');
   }
 
@@ -782,47 +341,216 @@ function renderSchedulerTab() {
 }
 
 /**
- * Muestra en vivo en la barra lateral cuántas horas lleva asignadas cada docente en el calendario.
+ * Calcula la meta semanal de horas pedagógicas en aula para un docente y cuántas le faltan por ubicar.
+ */
+function getTeacherWeeklyTargetSummary(teacher) {
+  if (!teacher) return { assigned: 0, target: 0, missing: 0, extra: 0, pct: 0 };
+  const assigned = getAssignedHoursForTeacher(teacher.id);
+  const planned = typeof getPlannedHoursForTeacher === 'function' ? getPlannedHoursForTeacher(teacher.id) : 0;
+  const refMax = Number(teacher.maxHours || 0);
+  const target = planned > 0 ? Math.max(planned, refMax) : refMax;
+  const missing = target > 0 ? Math.max(0, target - assigned) : 0;
+  const extra = target > 0 ? Math.max(0, assigned - target) : 0;
+  const pct = target > 0 ? Math.min(100, Math.round((assigned / target) * 100)) : assigned > 0 ? 100 : 0;
+  return { assigned, target, missing, extra, pct };
+}
+
+/**
+ * Devuelve el bloque de clases inmediatamente siguiente el mismo día si está habilitado y libre para el curso.
+ */
+function getNextAvailableClassPeriod(courseId, dayIndex, periodId) {
+  const classPeriods = state.periods.filter((p) => p.type !== 'break' && !isPeriodDisabledOnDay(p, dayIndex));
+  const idx = classPeriods.findIndex((p) => p.id === periodId);
+  if (idx === -1 || idx + 1 >= classPeriods.length) return null;
+  const nextPeriod = classPeriods[idx + 1];
+  const nextKey = slotKey(courseId, dayIndex, nextPeriod.id);
+  if (state.assignments[nextKey]) return null;
+  return nextPeriod;
+}
+
+function updateDirectModalDoubleBlockUI() {
+  const row = document.getElementById('modalDirectDoubleBlockRow');
+  const chk = document.getElementById('modalDirectDoubleBlock');
+  const lbl = document.getElementById('modalDirectDoubleBlockLabel');
+  if (!row || !chk || !lbl || !ui.modalTargetSlot) return;
+
+  const { courseId, dayIndex, periodId } = ui.modalTargetSlot;
+  const nextPeriod = getNextAvailableClassPeriod(courseId, dayIndex, periodId);
+  const teacherId = document.getElementById('modalDirectTeacherSelect')?.value || '';
+  const coTeacherId = document.getElementById('modalDirectCoTeacherSelect')?.value || '';
+
+  if (!nextPeriod || !teacherId) {
+    row.classList.add('hidden');
+    chk.checked = false;
+    return;
+  }
+
+  const nextConflict =
+    findTeacherConflict(teacherId, dayIndex, nextPeriod.id, courseId) ||
+    isTeacherUnavailable(teacherId, dayIndex, nextPeriod.id) ||
+    (coTeacherId &&
+      (findTeacherConflict(coTeacherId, dayIndex, nextPeriod.id, courseId) ||
+        isTeacherUnavailable(coTeacherId, dayIndex, nextPeriod.id)));
+
+  if (nextConflict) {
+    row.classList.add('hidden');
+    chk.checked = false;
+    return;
+  }
+
+  lbl.textContent = `⚡ Asignar también en el bloque siguiente (${nextPeriod.label}: ${nextPeriod.start}-${nextPeriod.end})`;
+  row.classList.remove('hidden');
+}
+
+/**
+ * Muestra en vivo cuántas horas lleva y cuántas le faltan a cada docente en la semana,
+ * actualizando también el badge de horas faltantes en la barra del calendario.
  */
 function renderLiveTeacherHoursSidebar() {
-  const listEl = document.getElementById('liveTeacherHoursList');
-  if (!listEl) return;
-
   const regularTeachers = state.teachers
     .filter((t) => !t.isMultiCourseWorkshop)
     .map((t) => ({
       teacher: t,
-      hours: getAssignedHoursForTeacher(t.id)
-    }))
-    .sort((a, b) => b.hours - a.hours || a.teacher.name.localeCompare(b.teacher.name));
+      ...getTeacherWeeklyTargetSummary(t)
+    }));
 
-  if (regularTeachers.length === 0) {
-    listEl.innerHTML = `<div class="helper-text" style="padding:0.2rem 0;">Sin docentes registrados.</div>`;
+  const missingList = regularTeachers.filter((x) => x.missing > 0);
+  const completeList = regularTeachers.filter((x) => x.missing === 0);
+  const totalMissingBlocks = missingList.reduce((acc, x) => acc + x.missing, 0);
+
+  // Actualizar badge en vivo en la barra principal de Horario por Curso
+  const toolbarBadge = document.getElementById('missingHoursToolbarBadge');
+  if (toolbarBadge) {
+    if (missingList.length > 0) {
+      toolbarBadge.textContent = `${missingList.length} faltan`;
+      toolbarBadge.classList.remove('hidden');
+    } else {
+      toolbarBadge.textContent = '';
+      toolbarBadge.classList.add('hidden');
+    }
+  }
+
+  // Actualizar contadores de chips de filtro dentro del modal
+  const filterBar = document.getElementById('hoursModalFilterBar');
+  if (!ui.hoursModalFilter) {
+    ui.hoursModalFilter = missingList.length > 0 ? 'MISSING' : 'ALL';
+  }
+  if (filterBar) {
+    filterBar.querySelectorAll('.filter-chip').forEach((chip) => {
+      const f = chip.dataset.hoursFilter;
+      if (f === 'MISSING') chip.textContent = `⚠️ Faltan horas (${missingList.length})`;
+      if (f === 'COMPLETE') chip.textContent = `✅ Completos (${completeList.length})`;
+      if (f === 'ALL') chip.textContent = `Todos (${regularTeachers.length})`;
+      chip.classList.toggle('active', f === ui.hoursModalFilter);
+    });
+  }
+
+  const summaryBanner = document.getElementById('hoursModalSummaryBanner');
+  if (summaryBanner) {
+    if (missingList.length > 0) {
+      summaryBanner.className = 'hours-modal-summary warn';
+      summaryBanner.innerHTML = `⚠️ <strong>${missingList.length} docente(s)</strong> aún tienen <strong>${totalMissingBlocks} bloque(s)</strong> por ubicar esta semana. Usa <strong>🗓️ Rellenar</strong> para ir directo a su horario.`;
+    } else {
+      summaryBanner.className = 'hours-modal-summary ok';
+      summaryBanner.innerHTML = `✅ <strong>Todos los docentes han completado sus horas de referencia semanal.</strong>`;
+    }
+  }
+
+  const listEl = document.getElementById('liveTeacherHoursList');
+  if (!listEl) return;
+
+  const query = normalizeTextForMatch(document.getElementById('hoursModalSearchInput')?.value || '');
+  let filtered = regularTeachers;
+  if (ui.hoursModalFilter === 'MISSING') {
+    filtered = missingList;
+  } else if (ui.hoursModalFilter === 'COMPLETE') {
+    filtered = completeList;
+  }
+
+  if (query) {
+    filtered = filtered.filter(
+      ({ teacher }) =>
+        normalizeTextForMatch(teacher.name).includes(query) ||
+        normalizeTextForMatch(teacher.initials).includes(query) ||
+        normalizeTextForMatch(teacher.specialty).includes(query)
+    );
+  }
+
+  // Ordenar: primero los que más horas les faltan, luego alfabético
+  filtered.sort((a, b) => b.missing - a.missing || a.assigned - b.assigned || a.teacher.name.localeCompare(b.teacher.name));
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="helper-text" style="padding:1rem; text-align:center;">${
+      ui.hoursModalFilter === 'MISSING' && !query
+        ? '✅ ¡Excelente! Ningún docente tiene horas faltantes por ubicar.'
+        : 'No se encontraron docentes con ese filtro.'
+    }</div>`;
     return;
   }
 
-  listEl.innerHTML = regularTeachers
-    .map(({ teacher, hours }) => {
-      const chrono = ((hours * 45) / 60).toFixed(1);
+  listEl.innerHTML = filtered
+    .map(({ teacher, assigned, target, missing, extra, pct }) => {
+      let statusBadge = '';
+      if (missing > 0) {
+        statusBadge = `<span class="badge-pill badge-warn">Faltan ${missing}h</span>`;
+      } else if (extra > 0) {
+        statusBadge = `<span class="badge-pill badge-info">+${extra}h extra</span>`;
+      } else if (target > 0) {
+        statusBadge = `<span class="badge-pill badge-ok">✅ Completo</span>`;
+      } else {
+        statusBadge = `<span class="badge-pill">${assigned}h</span>`;
+      }
+
+      const progressLabel = target > 0 ? `${assigned} / ${target}h` : `${assigned}h en horario`;
+
       return `
-        <div class="live-teacher-hour-row" data-tid="${teacher.id}" title="Haz clic para ver el desglose completo de horas y cursos de ${escapeHtml(
-        teacher.name
-      )}">
-          <div class="live-teacher-hour-left">
-            <span class="teacher-initials-badge" style="background:${teacher.color}; min-width:25px; height:20px; font-size:0.68rem;">${escapeHtml(
+        <div class="hours-teacher-card" data-tid="${teacher.id}">
+          <div class="hours-teacher-main">
+            <span class="teacher-initials-badge" style="background:${teacher.color}; min-width:30px; height:24px; font-size:0.72rem;">${escapeHtml(
         teacher.initials
       )}</span>
-            <span class="live-teacher-hour-name">${escapeHtml(teacher.name)}</span>
+            <div class="hours-teacher-info">
+              <div class="hours-teacher-name-row">
+                <strong>${escapeHtml(teacher.name)}</strong>
+                ${statusBadge}
+              </div>
+              <div class="hours-teacher-sub">${escapeHtml(teacher.specialty || '')}</div>
+              <div class="hours-teacher-bar-row">
+                <div class="progress-bar-track" style="flex:1; height:6px; margin:0;">
+                  <div class="progress-bar-fill ${missing === 0 && target > 0 ? 'complete' : ''}" style="width:${pct}%"></div>
+                </div>
+                <span class="hours-teacher-count">${progressLabel}</span>
+              </div>
+            </div>
           </div>
-          <span class="live-teacher-hour-pill ${hours > 0 ? 'active-hrs' : ''}">${hours}h <small style="font-weight:600; opacity:0.8;">(${chrono}h cron.)</small></span>
+          <div class="hours-teacher-actions">
+            <button type="button" class="btn btn-primary btn-xs js-fill-teacher-schedule" data-tid="${teacher.id}" title="Ir al horario de este profesor para rellenar sus horas libres">
+              🗓️ Rellenar
+            </button>
+            <button type="button" class="btn btn-outline btn-xs js-open-teacher-ficha" data-tid="${teacher.id}" title="Ver ficha de carga 65/35">
+              📋 Ficha
+            </button>
+          </div>
         </div>
       `;
     })
     .join('');
 
-  listEl.querySelectorAll('.live-teacher-hour-row').forEach((row) => {
-    row.addEventListener('click', () => {
-      openTeacherDetailModal(row.dataset.tid);
+  listEl.querySelectorAll('.js-fill-teacher-schedule').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const thModal = document.getElementById('teacherHoursModal');
+      if (thModal) thModal.classList.add('hidden');
+      ui.activeViewTeacherId = btn.dataset.tid;
+      switchTab('tab-profesor-vista');
+      renderAll();
+    });
+  });
+
+  listEl.querySelectorAll('.js-open-teacher-ficha').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const thModal = document.getElementById('teacherHoursModal');
+      if (thModal) thModal.classList.add('hidden');
+      openTeacherDetailModal(btn.dataset.tid);
     });
   });
 }
@@ -1223,22 +951,36 @@ function populateDirectModalTeachers() {
   teacherSel.innerHTML = '';
   let hasSelectedOption = false;
 
-  state.teachers.forEach((t) => {
-    const conflict = findTeacherConflict(t.id, dayIndex, periodId, courseId);
-    const unavail = isTeacherUnavailable(t.id, dayIndex, periodId);
-    const totalHrs = getAssignedHoursForTeacher(t.id);
+  // Ordenar: primero los libres con horas faltantes, luego libres completos, luego ocupados/no disponibles
+  const sortedTeachers = [...state.teachers]
+    .map((t) => {
+      const conflict = findTeacherConflict(t.id, dayIndex, periodId, courseId);
+      const unavail = isTeacherUnavailable(t.id, dayIndex, periodId);
+      const summary = getTeacherWeeklyTargetSummary(t);
+      const rank = conflict || unavail ? 2 : summary.missing > 0 ? 0 : 1;
+      return { t, conflict, unavail, summary, rank };
+    })
+    .sort((a, b) => a.rank - b.rank || b.summary.missing - a.summary.missing || a.t.name.localeCompare(b.t.name));
+
+  sortedTeachers.forEach(({ t, conflict, unavail, summary }) => {
     const opt = document.createElement('option');
     opt.value = t.id;
 
     if (conflict) {
       const otherC = state.courses.find((c) => c.id === conflict.courseId);
-      opt.textContent = `⛔ [${t.initials}] ${t.name} — Topón en ${otherC ? otherC.short || otherC.name : 'otro curso'} (${totalHrs}h)`;
+      opt.textContent = `⛔ [${t.initials}] ${t.name} — Topón en ${otherC ? otherC.short || otherC.name : 'otro curso'} (${summary.assigned}h)`;
       opt.disabled = true;
     } else if (unavail) {
-      opt.textContent = `🔒 [${t.initials}] ${t.name} — No disponible (${totalHrs}h)`;
+      opt.textContent = `🔒 [${t.initials}] ${t.name} — No disponible (${summary.assigned}h)`;
       opt.disabled = true;
     } else {
-      opt.textContent = `✅ [${t.initials}] ${t.name} — Libre (Lleva ${totalHrs}h en horario)`;
+      const hoursNote =
+        summary.missing > 0
+          ? `Faltan ${summary.missing}h (${summary.assigned}/${summary.target}h)`
+          : summary.target > 0
+          ? `Completo (${summary.assigned}/${summary.target}h)`
+          : `Lleva ${summary.assigned}h`;
+      opt.textContent = `✅ [${t.initials}] ${t.name} — Libre · ${hoursNote}`;
       if (!hasSelectedOption && (t.id === preferredTeacherId || !preferredTeacherId)) {
         opt.selected = true;
         hasSelectedOption = true;
@@ -1286,6 +1028,7 @@ function populateDirectModalTeachers() {
         coTeacherSel.appendChild(opt);
       });
   }
+  updateDirectModalDoubleBlockUI();
   if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
 }
 
@@ -2290,175 +2033,258 @@ function closeTeacherSlotAssignModal() {
 /* --------------------------------------------------------------------------
    TAB 4: CUADRO DE HORAS LECTIVAS, SEP Y NO LECTIVAS (65/35)
    -------------------------------------------------------------------------- */
+function getSubjectTagColors(shortCode = '', subject = '') {
+  const code = String(shortCode || '').trim().toUpperCase();
+  const norm = normalizeTextForMatch(subject || code);
+
+  if (code === 'LENG' || norm.includes('lenguaje')) {
+    return { bg: '#dbeafe', border: '#93c5fd', text: '#1e40af', badgeBg: '#2563eb' };
+  }
+  if (code === 'MAT' || norm.includes('matemat')) {
+    return { bg: '#ede9fe', border: '#c4b5fd', text: '#5b21b6', badgeBg: '#7c3aed' };
+  }
+  if (code === 'HIST' || norm.includes('historia')) {
+    return { bg: '#fef3c7', border: '#fcd34d', text: '#92400e', badgeBg: '#d97706' };
+  }
+  if (code === 'CSN' || code === 'CIEN' || norm.includes('ciencia') || norm.includes('natural')) {
+    return { bg: '#dcfce7', border: '#86efac', text: '#166534', badgeBg: '#16a34a' };
+  }
+  if (code === 'ING' || norm.includes('ingles')) {
+    return { bg: '#cffafe', border: '#67e8f9', text: '#155e75', badgeBg: '#0891b2' };
+  }
+  if (code === 'EF' || norm.includes('fisica')) {
+    return { bg: '#ffedd5', border: '#fdba74', text: '#9a3412', badgeBg: '#ea580c' };
+  }
+  if (code === 'ART' || norm.includes('arte')) {
+    return { bg: '#fce7f3', border: '#f9a8d4', text: '#9d174d', badgeBg: '#db2777' };
+  }
+  if (code === 'MUS' || norm.includes('musica')) {
+    return { bg: '#fae8ff', border: '#f0abfc', text: '#86198f', badgeBg: '#c026d3' };
+  }
+  if (code === 'TEC' || norm.includes('tecnolog')) {
+    return { bg: '#e0e7ff', border: '#a5b4fc', text: '#3730a3', badgeBg: '#4f46e5' };
+  }
+  if (code === 'REL' || norm.includes('religion')) {
+    return { bg: '#ccfbf1', border: '#5eead4', text: '#115e59', badgeBg: '#0d9488' };
+  }
+  if (code === 'OR' || code === 'ORI' || norm.includes('orientacion')) {
+    return { bg: '#ecfccb', border: '#bef264', text: '#3f6212', badgeBg: '#65a30d' };
+  }
+  if (code === 'T' || code === 'TE' || code === 'TR' || norm.includes('taller')) {
+    return { bg: '#fef9c3', border: '#fde047', text: '#854d0e', badgeBg: '#ca8a04' };
+  }
+  return { bg: '#f1f5f9', border: '#cbd5e1', text: '#334155', badgeBg: '#475569' };
+}
+
 function renderTeachersManagementTab() {
   const tbody = document.getElementById('teachersTableBody');
   const query = (document.getElementById('searchTeacherInput')?.value || '').trim().toLowerCase();
   tbody.innerHTML = '';
 
-  // Dashboard resumen de cumplimiento 65/35 y horas reales en horario
+  const regularTeachers = state.teachers.filter((t) => !t.isMultiCourseWorkshop);
+  let ok65Count = 0;
+  let over65Count = 0;
+  let teachersWithHours = 0;
+  let teachersMissingCount = 0;
+  let totalMissingBlocksAll = 0;
+  let totalGapsAll = 0;
+
+  regularTeachers.forEach((t) => {
+    const summary = getTeacherWeeklyTargetSummary(t);
+    if (summary.assigned > 0) teachersWithHours++;
+    if (summary.missing > 0) {
+      teachersMissingCount++;
+      totalMissingBlocksAll += summary.missing;
+    }
+    const otherL = Number(t.otherLectivasHours || 0);
+    const sepH = Number(t.sepHours || 0);
+    const aulaChrono = ((summary.assigned + otherL + sepH) * 45) / 60;
+    const contract = Number(t.contractChrono || 38);
+    const pct = contract > 0 ? Math.round((aulaChrono / contract) * 100) : 0;
+    if (pct > 66) over65Count++;
+    else ok65Count++;
+    totalGapsAll += calculateTeacherGaps(t.id).totalGaps;
+  });
+
+  // Dashboard resumen simple y accionable para directivos
   const kpiWrap = document.getElementById('workloadSummaryKpis');
   if (kpiWrap) {
-    const regularTeachers = state.teachers.filter((t) => !t.isMultiCourseWorkshop);
-    let ok65Count = 0;
-    let over65Count = 0;
-    let teachersWithHours = 0;
-    let totalScheduledAll = 0;
-    let totalGapsAll = 0;
-
-    regularTeachers.forEach((t) => {
-      const scheduled = getAssignedHoursForTeacher(t.id);
-      if (scheduled > 0) teachersWithHours++;
-      const otherL = Number(t.otherLectivasHours || 0);
-      const sepH = Number(t.sepHours || 0);
-      const aulaChrono = ((scheduled + otherL + sepH) * 45) / 60;
-      const contract = Number(t.contractChrono || 38);
-      const pct = contract > 0 ? Math.round((aulaChrono / contract) * 100) : 0;
-      if (pct > 66) over65Count++;
-      else ok65Count++;
-      totalScheduledAll += scheduled;
-      totalGapsAll += calculateTeacherGaps(t.id).totalGaps;
-    });
-
-    const totalChronoAll = ((totalScheduledAll * 45) / 60).toFixed(1);
-
     kpiWrap.innerHTML = `
       <div class="workload-kpi-card">
-        <div class="workload-kpi-label">👨‍🏫 Planta Docente</div>
+        <div class="workload-kpi-label">👨‍🏫 Profesores</div>
         <div class="workload-kpi-value">${regularTeachers.length}</div>
-        <div class="workload-kpi-sub">${teachersWithHours} con clases en horario (${currentSchoolYear})</div>
+        <div class="workload-kpi-sub">${teachersWithHours} con clases en el horario</div>
       </div>
-      <div class="workload-kpi-card">
-        <div class="workload-kpi-label">🗓️ Total Horas en Horario</div>
-        <div class="workload-kpi-value">${totalScheduledAll} hrs pedag.</div>
-        <div class="workload-kpi-sub">Equivalentes a ${totalChronoAll} hrs cronológicas</div>
+      <div class="workload-kpi-card ${teachersMissingCount > 0 ? 'kpi-warn' : 'kpi-ok'}" id="kpiMissingHoursCard" style="cursor:pointer;" title="Haz clic para ver solo los docentes con horas faltantes">
+        <div class="workload-kpi-label">⏳ Con Horas por Asignar</div>
+        <div class="workload-kpi-value">${teachersMissingCount} docente${teachersMissingCount === 1 ? '' : 's'}</div>
+        <div class="workload-kpi-sub">${
+          teachersMissingCount > 0
+            ? `Faltan ${totalMissingBlocksAll} bloques por ubicar`
+            : '✅ Todos completaron sus horas'
+        }</div>
       </div>
       <div class="workload-kpi-card ${over65Count > 0 ? 'kpi-danger' : 'kpi-ok'}">
-        <div class="workload-kpi-label">⚖️ Cumplimiento Ley 65/35</div>
+        <div class="workload-kpi-label">⚖️ Límite Legal 65% Aula</div>
         <div class="workload-kpi-value">${ok65Count} / ${regularTeachers.length}</div>
-        <div class="workload-kpi-sub">${over65Count > 0 ? `⚠️ ${over65Count} sobre 65% lectivo` : '✅ Todos dentro de norma'}</div>
+        <div class="workload-kpi-sub">${over65Count > 0 ? `🔴 ${over65Count} excede el 65%` : '✅ Todos dentro del límite'}</div>
       </div>
       <div class="workload-kpi-card ${totalGapsAll > 0 ? 'kpi-warn' : 'kpi-ok'}">
-        <div class="workload-kpi-label">🪟 Ventanas Docentes</div>
+        <div class="workload-kpi-label">🪟 Ventanas en la Semana</div>
         <div class="workload-kpi-value">${totalGapsAll}</div>
-        <div class="workload-kpi-sub">Horas libres intermedias totales</div>
+        <div class="workload-kpi-sub">Horas libres entre clases</div>
       </div>
     `;
+
+    kpiWrap.querySelector('#kpiMissingHoursCard')?.addEventListener('click', () => {
+      ui.teacherWorkloadFilter = teachersMissingCount > 0 ? 'MISSING_HOURS' : 'ALL';
+      renderTeachersManagementTab();
+    });
   }
 
   const activeFilter = ui.teacherWorkloadFilter || 'ALL';
   document.querySelectorAll('#workloadFilterBar .filter-chip').forEach((chip) => {
-    chip.classList.toggle('active', chip.dataset.filter === activeFilter);
+    const f = chip.dataset.filter;
+    if (f === 'MISSING_HOURS') chip.textContent = `⚠️ Con horas faltantes (${teachersMissingCount})`;
+    if (f === 'ALERT_65') chip.textContent = `🔴 Sobre 65% legal (${over65Count})`;
+    chip.classList.toggle('active', f === activeFilter);
   });
 
-  const filtered = state.teachers.filter((t) => {
-    const matchesQuery =
-      !query ||
-      t.name.toLowerCase().includes(query) ||
-      (t.initials || '').toLowerCase().includes(query) ||
-      t.specialty.toLowerCase().includes(query);
-    if (!matchesQuery) return false;
+  const filtered = state.teachers
+    .filter((t) => {
+      const matchesQuery =
+        !query ||
+        t.name.toLowerCase().includes(query) ||
+        (t.initials || '').toLowerCase().includes(query) ||
+        t.specialty.toLowerCase().includes(query);
+      if (!matchesQuery) return false;
 
-    if (activeFilter === 'ALL') return true;
-    const scheduled = getAssignedHoursForTeacher(t.id);
-    const otherL = Number(t.otherLectivasHours || 0);
-    const sepH = Number(t.sepHours || 0);
-    const aulaChrono = ((scheduled + otherL + sepH) * 45) / 60;
-    const contract = Number(t.contractChrono || 38);
-    const pct = contract > 0 ? Math.round((aulaChrono / contract) * 100) : 0;
+      if (activeFilter === 'ALL') return true;
+      const summary = getTeacherWeeklyTargetSummary(t);
+      const otherL = Number(t.otherLectivasHours || 0);
+      const sepH = Number(t.sepHours || 0);
+      const aulaChrono = ((summary.assigned + otherL + sepH) * 45) / 60;
+      const contract = Number(t.contractChrono || 38);
+      const pct = contract > 0 ? Math.round((aulaChrono / contract) * 100) : 0;
 
-    if (activeFilter === 'WITH_HOURS') return scheduled > 0;
-    if (activeFilter === 'NO_HOURS') return scheduled === 0;
-    if (activeFilter === 'ALERT_65') return !t.isMultiCourseWorkshop && pct > 66;
-    if (activeFilter === 'SEP') return otherL > 0 || sepH > 0;
-    return true;
-  });
+      if (activeFilter === 'MISSING_HOURS') return !t.isMultiCourseWorkshop && summary.missing > 0;
+      if (activeFilter === 'COMPLETE_HOURS') return !t.isMultiCourseWorkshop && summary.missing === 0 && summary.assigned > 0;
+      if (activeFilter === 'NO_HOURS') return summary.assigned === 0;
+      if (activeFilter === 'ALERT_65') return !t.isMultiCourseWorkshop && pct > 66;
+      return true;
+    })
+    .sort((a, b) => {
+      const sa = getTeacherWeeklyTargetSummary(a);
+      const sb = getTeacherWeeklyTargetSummary(b);
+      if (activeFilter === 'MISSING_HOURS') {
+        return sb.missing - sa.missing || a.name.localeCompare(b.name);
+      }
+      return a.name.localeCompare(b.name);
+    });
 
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:1.5rem; color:#64748b;">No hay docentes que coincidan con el filtro seleccionado.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:1.5rem; color:#64748b;">No hay profesores que coincidan con el filtro seleccionado.</td></tr>`;
     return;
   }
 
   filtered.forEach((t) => {
-    const scheduledCourses = getAssignedHoursForTeacher(t.id);
-    const scheduledChrono = (scheduledCourses * 45) / 60;
+    const summary = getTeacherWeeklyTargetSummary(t);
+    const scheduledCourses = summary.assigned;
     const breakdown = getTeacherCourseSubjectBreakdown(t.id).filter((b) => b.assignedHours > 0);
     const otherLectivas = Number(t.otherLectivasHours || 0);
     const sepHours = Number(t.sepHours || 0);
-    const totalLectivas = scheduledCourses + otherLectivas;
-    const totalAulaPedag = totalLectivas + sepHours;
+    const totalAulaPedag = scheduledCourses + otherLectivas + sepHours;
     const totalAulaChrono = (totalAulaPedag * 45) / 60;
     const contractChrono = Number(t.contractChrono || 38);
-    const nonTeachingChrono = Math.max(0, contractChrono - totalAulaChrono);
     const pctLectivo = contractChrono > 0 ? Math.min(100, Math.round((totalAulaChrono / contractChrono) * 100)) : 0;
     const pctNoLectivo = Math.max(0, 100 - pctLectivo);
     const exceeds65 = !t.isMultiCourseWorkshop && pctLectivo > 66;
 
     const courseTagsHtml = breakdown
-      .map(
-        (b) =>
-          `<span class="mini-tag" title="${escapeHtml(b.courseName)} — ${escapeHtml(b.subject)}">${escapeHtml(
-            b.courseShort
-          )} ${escapeHtml(b.shortCode)}: ${b.assignedHours}h</span>`
-      )
+      .map((b) => {
+        const pal = getSubjectTagColors(b.shortCode, b.subject);
+        return `<span class="subject-color-chip" style="background:${pal.bg}; border-color:${pal.border}; color:${pal.text};" title="${escapeHtml(
+          b.courseName
+        )} — ${escapeHtml(b.subject)} (${b.assignedHours} bloques)"><span class="subject-chip-course" style="background:${pal.badgeBg};">${escapeHtml(
+          b.courseShort
+        )}</span><span class="subject-chip-code">${escapeHtml(b.shortCode)}</span><strong class="subject-chip-hrs">${b.assignedHours}h</strong></span>`;
+      })
       .join('');
 
-    let extraTags = '';
-    if (otherLectivas > 0) extraTags += `<span class="mini-tag">+${otherLectivas}h Kº/CRA</span>`;
-    if (sepHours > 0) extraTags += `<span class="mini-tag mini-tag-sep">+${sepHours}h SEP</span>`;
+    let extraInfo = [];
+    if (otherLectivas > 0) extraInfo.push(`+${otherLectivas}h Kº/CRA`);
+    if (sepHours > 0) extraInfo.push(`+${sepHours}h SEP`);
+    if (t.pieInfo) extraInfo.push(t.pieInfo);
 
-    let statusBadge = `<span class="badge-pill badge-ok">✅ ${totalAulaPedag}h aula (${pctLectivo}%)</span>`;
-    if (exceeds65) {
-      statusBadge = `<span class="badge-pill badge-danger">⚠️ Sobre 65%</span>`;
-    } else if (totalAulaPedag === 0) {
-      statusBadge = `<span class="badge-pill">⚪ 0h asignadas</span>`;
+    let hoursStatusBadge = '';
+    if (scheduledCourses === 0) {
+      hoursStatusBadge = `<span class="badge-pill">⚪ Sin clases aún</span>`;
+    } else if (summary.missing > 0) {
+      hoursStatusBadge = `<span class="badge-pill badge-warn">⚠️ Faltan ${summary.missing} bloques</span>`;
+    } else if (summary.extra > 0) {
+      hoursStatusBadge = `<span class="badge-pill badge-info">+${summary.extra} bloques extra</span>`;
+    } else {
+      hoursStatusBadge = `<span class="badge-pill badge-ok">✅ Completo</span>`;
     }
+
+    const hoursHeadline =
+      summary.target > 0
+        ? `<strong>${scheduledCourses}</strong> de <strong>${summary.target}</strong> bloques`
+        : `<strong>${scheduledCourses}</strong> bloques en horario`;
+
+    const legalStatusText = exceeds65
+      ? `<span class="text-danger-bold">🔴 Excede el 65% (${pctLectivo}% aula)</span>`
+      : `<span style="color:#15803d; font-weight:700;">✅ Dentro del 65% (${pctLectivo}% aula)</span>`;
 
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td data-label="Docente" class="mobile-card-title">
+      <td data-label="Profesor(a)" class="mobile-card-title">
         <div class="teacher-identity-cell">
           <span class="teacher-initials-badge" style="background:${t.color}">${escapeHtml(t.initials || '')}</span>
           <div class="teacher-identity-text">
             <strong>${escapeHtml(t.name)}</strong>
             <small>${escapeHtml(t.specialty)}</small>
+            ${extraInfo.length ? `<div style="margin-top:3px; display:flex; gap:4px; flex-wrap:wrap;">${extraInfo.map((x) => `<span class="mini-tag">${escapeHtml(x)}</span>`).join('')}</div>` : ''}
           </div>
         </div>
       </td>
       <td data-label="Horas en Horario">
         <div class="workload-hours-cell">
-          <div>
-            <span class="badge-pill ${scheduledCourses > 0 ? 'badge-ok' : ''}">${scheduledCourses} hrs pedag.</span>
-            <span style="font-size:0.74rem; color:#64748b; font-weight:600; margin-left:3px;">(${scheduledChrono.toFixed(1)}h cron.)</span>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+            <span style="font-size:0.86rem; color:#1e293b;">${hoursHeadline}</span>
+            ${hoursStatusBadge}
           </div>
-          ${courseTagsHtml ? `<div class="mini-tags-row">${courseTagsHtml}</div>` : ''}
-          ${extraTags ? `<div class="mini-tags-row">${extraTags}</div>` : ''}
+          ${
+            summary.target > 0
+              ? `<div class="progress-bar-track" style="height:6px; margin:0.25rem 0 0.35rem 0;">
+                   <div class="progress-bar-fill ${summary.missing === 0 ? 'complete' : ''}" style="width:${summary.pct}%"></div>
+                 </div>`
+              : ''
+          }
+          ${courseTagsHtml ? `<div class="mini-tags-row">${courseTagsHtml}</div>` : '<small style="color:#94a3b8;">Sin bloques asignados todavía</small>'}
         </div>
       </td>
-      <td data-label="Contrato">
-        <div>
-          <strong>${contractChrono}h</strong> <span style="font-size:0.74rem; color:#64748b;">cron.</span>
-          ${t.pieInfo ? `<div><span class="mini-tag">${escapeHtml(t.pieInfo)}</span></div>` : ''}
-        </div>
-      </td>
-      <td data-label="Proporción 65/35">
-        <div class="ratio-bar-box" title="${totalAulaPedag} hrs pedagógicas (${totalAulaChrono.toFixed(1)}h cron. aula) / ${nonTeachingChrono.toFixed(1)}h cron. no lectivas">
-          <div class="ratio-bar-labels">
-            <span class="${exceeds65 ? 'text-danger-bold' : ''}">Aula <strong>${pctLectivo}%</strong> (${totalAulaChrono.toFixed(1)}h)</span>
-            <span>No Lect. <strong>${pctNoLectivo}%</strong> (${nonTeachingChrono.toFixed(1)}h)</span>
+      <td data-label="Contrato y Límite 65/35">
+        <div class="ratio-bar-box" title="Contrato de ${contractChrono} horas cronológicas semanales · ${pctLectivo}% en aula / ${pctNoLectivo}% no lectivas">
+          <div class="ratio-bar-labels" style="margin-bottom:4px;">
+            <span style="font-weight:700; color:#1e293b;">Contrato ${contractChrono}h</span>
+            <span>${legalStatusText}</span>
           </div>
           <div class="ratio-bar-track">
             <div class="ratio-bar-fill ${exceeds65 ? 'over' : ''}" style="width:${pctLectivo}%"></div>
-            <div class="ratio-bar-limit" title="Límite legal 65%"></div>
+            <div class="ratio-bar-limit" title="Límite legal 65% aula"></div>
+          </div>
+          <div style="font-size:0.72rem; color:#64748b; margin-top:3px;">
+            Aula: ${pctLectivo}% · Planificación / No lectivas: ${pctNoLectivo}%
           </div>
         </div>
       </td>
-      <td data-label="Estado">${statusBadge}</td>
       <td data-label="Acciones" class="no-print mobile-card-actions">
         <div style="display:flex; gap:0.35rem; flex-wrap:wrap; justify-content:flex-end;">
-          <button type="button" class="btn btn-outline btn-xs btn-ficha-t" title="Ver Ficha Detallada 65/35">📋 Ficha</button>
-          <button type="button" class="btn btn-outline btn-xs btn-view-t" title="Ver y Asignar en Horario del Profesor">🗓️</button>
-          <button type="button" class="btn btn-outline btn-xs btn-edit-t" title="Editar Profesor">✏️</button>
-          <button type="button" class="btn btn-danger-outline btn-xs btn-del-t" title="Eliminar Profesor">🗑️</button>
+          <button type="button" class="btn btn-primary btn-xs btn-view-t" title="Ver o rellenar el horario semanal de este profesor">🗓️ Horario</button>
+          <button type="button" class="btn btn-outline btn-xs btn-ficha-t" title="Ver Ficha Detallada 65/35 y PDF">📋 Ficha</button>
+          <button type="button" class="btn btn-outline btn-xs btn-edit-t" title="Editar datos del profesor">✏️</button>
+          <button type="button" class="btn btn-danger-outline btn-xs btn-del-t" title="Eliminar profesor">🗑️</button>
         </div>
       </td>
     `;
@@ -3136,24 +2962,314 @@ async function applyOfficial2027Preset(autoFillAfter = true) {
 /* --------------------------------------------------------------------------
    BUSCADOR DE REEMPLAZOS (PROFESORES LIBRES) Y COMPARTIR POR WHATSAPP
    -------------------------------------------------------------------------- */
+function setReplacementModalMode(mode) {
+  ui.replacementMode = mode === 'SLOT' ? 'SLOT' : 'LEAVE';
+  const leavePanel = document.getElementById('replacementLeavePanel');
+  const slotPanel = document.getElementById('replacementSlotPanel');
+  const copyBtn = document.getElementById('btnCopyLeavePlanWhatsApp');
+  if (leavePanel) leavePanel.classList.toggle('hidden', ui.replacementMode !== 'LEAVE');
+  if (slotPanel) slotPanel.classList.toggle('hidden', ui.replacementMode !== 'SLOT');
+  if (copyBtn) copyBtn.classList.toggle('hidden', ui.replacementMode !== 'LEAVE');
+
+  document.querySelectorAll('#replacementModeTabs .modal-mode-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.repMode === ui.replacementMode);
+  });
+
+  if (ui.replacementMode === 'LEAVE') {
+    renderLeaveReplacementPlan();
+  } else {
+    renderFreeTeachersResults();
+  }
+}
+
 function openFreeTeachersModal() {
   const modal = document.getElementById('freeTeachersModal');
   const daySel = document.getElementById('freeSearchDaySelect');
   const periodSel = document.getElementById('freeSearchPeriodSelect');
-  if (!modal || !daySel || !periodSel) return;
+  const leaveTeacherSel = document.getElementById('leaveTeacherSelect');
+  if (!modal) return;
 
   const classPeriods = state.periods.filter((p) => p.type !== 'break');
-  periodSel.innerHTML = classPeriods
-    .map((p) => `<option value="${p.id}">${escapeHtml(p.label)} (${escapeHtml(p.start)} - ${escapeHtml(p.end)})</option>`)
-    .join('');
+  if (periodSel) {
+    periodSel.innerHTML = classPeriods
+      .map((p) => `<option value="${p.id}">${escapeHtml(p.label)} (${escapeHtml(p.start)} - ${escapeHtml(p.end)})</option>`)
+      .join('');
+  }
 
-  if (ui.panoramaActiveDay && ui.panoramaActiveDay !== 'WEEK') {
+  if (daySel && ui.panoramaActiveDay && ui.panoramaActiveDay !== 'WEEK') {
     daySel.value = String(ui.panoramaActiveDay);
   }
 
-  renderFreeTeachersResults();
+  // Poblar selector de profesor con licencia
+  if (leaveTeacherSel) {
+    const regularTeachers = state.teachers
+      .filter((t) => !t.isMultiCourseWorkshop)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const currentVal = leaveTeacherSel.value;
+    const defaultTid =
+      (ui.activeViewTeacherId && regularTeachers.some((t) => t.id === ui.activeViewTeacherId) && getActiveTabId() === 'tab-profesor-vista'
+        ? ui.activeViewTeacherId
+        : currentVal && regularTeachers.some((t) => t.id === currentVal)
+        ? currentVal
+        : regularTeachers[0]?.id) || '';
+
+    leaveTeacherSel.innerHTML = regularTeachers
+      .map((t) => {
+        const hrs = getAssignedHoursForTeacher(t.id);
+        return `<option value="${t.id}" ${t.id === defaultTid ? 'selected' : ''}>[${escapeHtml(t.initials)}] ${escapeHtml(
+          t.name
+        )} (${hrs}h/sem)</option>`;
+      })
+      .join('');
+  }
+
+  if (!ui.leaveSelectedSubstitutes) ui.leaveSelectedSubstitutes = {};
+  setReplacementModalMode(ui.replacementMode || 'LEAVE');
   modal.classList.remove('hidden');
   if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects(modal);
+}
+
+function getSelectedLeaveDays() {
+  const checks = document.querySelectorAll('#leaveDaysPills input[type="checkbox"]:checked');
+  return [...checks].map((c) => Number(c.value)).sort((a, b) => a - b);
+}
+
+function getLeaveUncoveredBlocks(teacherId, dayIndices) {
+  const classPeriods = state.periods.filter((p) => p.type !== 'break');
+  const results = [];
+  dayIndices.forEach((dayIdx) => {
+    classPeriods.forEach((period) => {
+      if (isPeriodDisabledOnDay(period, dayIdx)) return;
+      const slots = findTeacherAssignmentsAtSlot(teacherId, dayIdx, period.id);
+      slots.forEach((a) => {
+        const course = state.courses.find((c) => c.id === a.courseId);
+        const role = a.teacherId === teacherId ? 'Titular' : 'Co-docente';
+        const avail = findAvailableTeachersAtSlot(dayIdx, period.id);
+        const candidates = avail.free
+          .filter((x) => x.teacher.id !== teacherId)
+          .map((x) => ({
+            ...x,
+            summary: getTeacherWeeklyTargetSummary(x.teacher)
+          }))
+          .sort(
+            (x, y) =>
+              y.summary.missing - x.summary.missing ||
+              x.assignedCount - y.assignedCount ||
+              x.teacher.name.localeCompare(y.teacher.name)
+          );
+        results.push({
+          blockKey: `${teacherId}_${dayIdx}_${period.id}_${a.courseId}`,
+          dayIndex: dayIdx,
+          dayName: DAYS[dayIdx]?.name || '',
+          period,
+          course,
+          assignment: a,
+          role,
+          candidates
+        });
+      });
+    });
+  });
+  return results;
+}
+
+function renderLeaveReplacementPlan() {
+  const container = document.getElementById('leaveReplacementResults');
+  const summaryEl = document.getElementById('leaveReplacementSummary');
+  const teacherId = document.getElementById('leaveTeacherSelect')?.value || '';
+  if (!container) return;
+
+  const teacher = state.teachers.find((t) => t.id === teacherId);
+  const selectedDays = getSelectedLeaveDays();
+
+  if (!teacher) {
+    if (summaryEl) summaryEl.classList.add('hidden');
+    container.innerHTML = `<div class="helper-text" style="padding:1rem; text-align:center;">Selecciona un docente para ver sus bloques a cubrir.</div>`;
+    return;
+  }
+
+  if (selectedDays.length === 0) {
+    if (summaryEl) summaryEl.classList.add('hidden');
+    container.innerHTML = `<div class="helper-text" style="padding:1rem; text-align:center;">Marca al menos un día de licencia arriba.</div>`;
+    return;
+  }
+
+  const blocks = getLeaveUncoveredBlocks(teacherId, selectedDays);
+  const daysText = selectedDays.map((d) => DAYS[d]?.name || '').join(', ');
+
+  if (blocks.length === 0) {
+    if (summaryEl) {
+      summaryEl.className = 'leave-summary-bar ok';
+      summaryEl.innerHTML = `✅ <strong>${escapeHtml(teacher.name)}</strong> no tiene clases asignadas en: ${escapeHtml(daysText)}.`;
+      summaryEl.classList.remove('hidden');
+    }
+    container.innerHTML = `<div class="helper-text" style="padding:1rem; text-align:center;">No hay bloques por cubrir en los días seleccionados.</div>`;
+    return;
+  }
+
+  const noSubCount = blocks.filter((b) => b.candidates.length === 0).length;
+  if (summaryEl) {
+    summaryEl.className = `leave-summary-bar ${noSubCount > 0 ? 'warn' : 'info'}`;
+    summaryEl.innerHTML = `
+      <div>
+        🏥 <strong>${escapeHtml(teacher.name)}</strong> tiene <strong>${blocks.length} bloque(s)</strong> por cubrir (${escapeHtml(daysText)})
+        ${noSubCount > 0 ? ` · <span style="color:#b91c1c; font-weight:700;">⚠️ ${noSubCount} bloque(s) sin docentes libres</span>` : ' · ✅ Todos tienen opciones libres'}
+      </div>
+    `;
+    summaryEl.classList.remove('hidden');
+  }
+
+  // Agrupar por día
+  const byDay = new Map();
+  blocks.forEach((b) => {
+    if (!byDay.has(b.dayIndex)) byDay.set(b.dayIndex, []);
+    byDay.get(b.dayIndex).push(b);
+  });
+
+  if (!ui.leaveSelectedSubstitutes) ui.leaveSelectedSubstitutes = {};
+
+  let html = '';
+  byDay.forEach((dayBlocks, dayIdx) => {
+    const dayName = DAYS[dayIdx]?.name || '';
+    html += `<div class="leave-day-group">
+      <div class="leave-day-header">
+        <span>📅 ${escapeHtml(dayName)}</span>
+        <small>${dayBlocks.length} bloque(s) a cubrir</small>
+      </div>
+      <div class="leave-day-rows">`;
+
+    dayBlocks.forEach((b) => {
+      const chosenId = ui.leaveSelectedSubstitutes[b.blockKey] || '';
+      const timeStr = dayIdx === 4 && b.period.friStart ? `${b.period.friStart}-${b.period.friEnd}` : `${b.period.start}-${b.period.end}`;
+      const courseLabel = b.course ? b.course.name : 'Curso';
+      const topChips = b.candidates
+        .slice(0, 4)
+        .map(({ teacher: cand, summary }) => {
+          const isPicked = chosenId === cand.id;
+          const subTag = summary.missing > 0 ? `Faltan ${summary.missing}h` : `${summary.assigned}h`;
+          return `<button type="button" class="leave-cand-chip ${isPicked ? 'picked' : ''}" data-bkey="${escapeHtml(
+            b.blockKey
+          )}" data-cid="${cand.id}" title="Elegir a ${escapeHtml(cand.name)} como reemplazante (${subTag})">
+            <span class="leave-cand-dot" style="background:${cand.color}"></span>
+            <span>${escapeHtml(cand.initials)} · ${escapeHtml(cand.name.split(' ')[0])}</span>
+            <small>(${subTag})</small>
+          </button>`;
+        })
+        .join('');
+
+      const selectHtml =
+        b.candidates.length > 0
+          ? `<select class="form-control form-control-sm leave-sub-select" data-bkey="${escapeHtml(b.blockKey)}">
+              <option value="">— Elegir reemplazante (${b.candidates.length} libres) —</option>
+              ${b.candidates
+                .map(({ teacher: cand, summary }) => {
+                  const tag = summary.missing > 0 ? `Faltan ${summary.missing}h` : `${summary.assigned}h en horario`;
+                  return `<option value="${cand.id}" ${chosenId === cand.id ? 'selected' : ''}>[${escapeHtml(
+                    cand.initials
+                  )}] ${escapeHtml(cand.name)} (${tag})</option>`;
+                })
+                .join('')}
+            </select>`
+          : `<span class="badge-pill badge-danger">⛔ Sin docentes libres en este bloque</span>`;
+
+      html += `
+        <div class="leave-block-row">
+          <div class="leave-block-info">
+            <div class="leave-block-time">${escapeHtml(b.period.label)} <small>(${escapeHtml(timeStr)})</small></div>
+            <div class="leave-block-class">
+              <strong>${escapeHtml(courseLabel)}</strong> · ${escapeHtml(b.assignment.subject)}
+              ${b.role === 'Co-docente' ? '<span class="badge-pill badge-info" style="font-size:0.65rem; padding:1px 5px;">Co-doc.</span>' : ''}
+            </div>
+          </div>
+          <div class="leave-block-subs">
+            ${selectHtml}
+            ${b.candidates.length > 0 ? `<div class="leave-cand-chips">${topChips}</div>` : ''}
+          </div>
+        </div>
+      `;
+    });
+
+    html += `</div></div>`;
+  });
+
+  container.innerHTML = html;
+
+  container.querySelectorAll('.leave-sub-select').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      ui.leaveSelectedSubstitutes[sel.dataset.bkey] = sel.value || '';
+      renderLeaveReplacementPlan();
+    });
+  });
+
+  container.querySelectorAll('.leave-cand-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const bkey = chip.dataset.bkey;
+      const cid = chip.dataset.cid;
+      ui.leaveSelectedSubstitutes[bkey] = ui.leaveSelectedSubstitutes[bkey] === cid ? '' : cid;
+      renderLeaveReplacementPlan();
+    });
+  });
+}
+
+function copyLeaveReplacementPlanWhatsApp() {
+  const teacherId = document.getElementById('leaveTeacherSelect')?.value || '';
+  const teacher = state.teachers.find((t) => t.id === teacherId);
+  const selectedDays = getSelectedLeaveDays();
+  if (!teacher || selectedDays.length === 0) {
+    showToast('Selecciona un docente y al menos un día de licencia.', 'warn');
+    return;
+  }
+
+  const blocks = getLeaveUncoveredBlocks(teacherId, selectedDays);
+  if (blocks.length === 0) {
+    showToast('No hay bloques por cubrir en los días seleccionados.', 'info');
+    return;
+  }
+
+  const daysText = selectedDays.map((d) => DAYS[d]?.name || '').join(', ');
+  const lines = [
+    `*Christian College — Cobertura de Licencia (${currentSchoolYear})*`,
+    `🏥 *Docente con licencia:* ${teacher.name} (${teacher.initials})`,
+    `📅 *Días:* ${daysText} (${blocks.length} bloques)`
+  ];
+
+  const byDay = new Map();
+  blocks.forEach((b) => {
+    if (!byDay.has(b.dayIndex)) byDay.set(b.dayIndex, []);
+    byDay.get(b.dayIndex).push(b);
+  });
+
+  byDay.forEach((dayBlocks, dayIdx) => {
+    lines.push(`\n*${DAYS[dayIdx]?.name || ''}*`);
+    dayBlocks.forEach((b) => {
+      const timeStr = dayIdx === 4 && b.period.friStart ? `${b.period.friStart}-${b.period.friEnd}` : `${b.period.start}-${b.period.end}`;
+      const chosenId = ui.leaveSelectedSubstitutes ? ui.leaveSelectedSubstitutes[b.blockKey] : '';
+      const chosenT = chosenId ? state.teachers.find((t) => t.id === chosenId) : null;
+      let subText = '';
+      if (chosenT) {
+        subText = `➡️ *Reemplaza:* ${chosenT.name} (${chosenT.initials})`;
+      } else if (b.candidates.length > 0) {
+        const sug = b.candidates
+          .slice(0, 3)
+          .map((c) => `${c.teacher.name.split(' ')[0]} (${c.teacher.initials})`)
+          .join(', ');
+        subText = `Libres: ${sug}`;
+      } else {
+        subText = `⚠️ Sin docentes libres`;
+      }
+      lines.push(`• ${b.period.label} (${timeStr}) · ${b.course ? b.course.name : ''} — ${b.assignment.subject} | ${subText}`);
+    });
+  });
+
+  const text = lines.join('\n');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard
+      .writeText(text)
+      .then(() => showToast('💬 Plan de reemplazos copiado. Pégalo en WhatsApp (Ctrl+V).', 'success'))
+      .catch(() => window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank'));
+  } else {
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+  }
 }
 
 function renderFreeTeachersResults() {
