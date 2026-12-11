@@ -101,6 +101,48 @@ function getAssignedHoursForTeacher(teacherId, ignoreSlotKey = null) {
   return count;
 }
 
+function getTeacherClassHoursLimit() {
+  return typeof MAX_TEACHER_CLASS_HOURS === 'number' ? MAX_TEACHER_CLASS_HOURS : 38;
+}
+
+function wouldExceedTeacherClassHoursLimit(teacherId, ignoreSlotKey = null, additionalBlocks = 1) {
+  const limit = getTeacherClassHoursLimit();
+  const teacher = state.teachers.find((t) => t.id === teacherId);
+  if (!teacher || teacher.isMultiCourseWorkshop) {
+    return { exceeded: false, current: 0, projected: 0, limit, teacher: teacher || null };
+  }
+  const current = getAssignedHoursForTeacher(teacherId, ignoreSlotKey);
+  const projected = current + Math.max(0, Number(additionalBlocks || 0));
+  return {
+    exceeded: projected > limit,
+    current,
+    projected,
+    limit,
+    teacher
+  };
+}
+
+function notifyTeacherHoursLimitProgress(teacher, assignedHours) {
+  if (!teacher || teacher.isMultiCourseWorkshop) return;
+  const limit = getTeacherClassHoursLimit();
+  const warnThreshold = typeof TEACHER_HOURS_WARNING_THRESHOLD === 'number' ? TEACHER_HOURS_WARNING_THRESHOLD : 35;
+
+  if (assignedHours >= limit) {
+    showToast(
+      `🛑 Límite máximo alcanzado: ${teacher.name} (${teacher.initials}) llegó a ${assignedHours}/${limit} horas de clases. No se podrán agregar más bloques.`,
+      'warn'
+    );
+  } else if (assignedHours >= warnThreshold) {
+    const remaining = limit - assignedHours;
+    showToast(
+      `⚠️ Cerca del límite: ${teacher.name} (${teacher.initials}) lleva ${assignedHours}/${limit} horas de clases (le ${
+        remaining === 1 ? 'queda 1 bloque disponible' : `quedan ${remaining} bloques disponibles`
+      }).`,
+      'warn'
+    );
+  }
+}
+
 function getCoTeachingHoursForTeacher(teacherId, ignoreSlotKey = null) {
   let count = 0;
   for (const key in state.assignments) {
@@ -600,6 +642,17 @@ function assignRequirementToSlot(
     return false;
   }
 
+  const teacherLimitCheck = wouldExceedTeacherClassHoursLimit(teacher.id, targetKey, 1);
+  if (teacherLimitCheck.exceeded) {
+    if (!silent) {
+      showToast(
+        `🚫 Límite máximo de ${teacherLimitCheck.limit} horas alcanzado: ${teacher.name} (${teacher.initials}) ya tiene ${teacherLimitCheck.current}/${teacherLimitCheck.limit} horas de clases. No se pueden agregar más bloques.`,
+        'error'
+      );
+    }
+    return false;
+  }
+
   if (coTeacher) {
     if (isTeacherUnavailable(coTeacher.id, dayIndex, periodId)) {
       if (!silent) {
@@ -620,6 +673,16 @@ function assignRequirementToSlot(
           `⚠️ TOPÓN DE CO-DOCENCIA SEP: ${coTeacher.name} (${coTeacher.initials}) ya está en ${
             otherCourse ? otherCourse.name : 'otro curso'
           } (${coConflict.subject}) el ${dayName} en ${period.label}.`,
+          'error'
+        );
+      }
+      return false;
+    }
+    const coLimitCheck = wouldExceedTeacherClassHoursLimit(coTeacher.id, targetKey, 1);
+    if (coLimitCheck.exceeded) {
+      if (!silent) {
+        showToast(
+          `🚫 Límite máximo de ${coLimitCheck.limit} horas (Co-docente): ${coTeacher.name} (${coTeacher.initials}) ya tiene ${coLimitCheck.current}/${coLimitCheck.limit} horas de clases. No se pueden agregar más bloques.`,
           'error'
         );
       }
@@ -748,12 +811,26 @@ function assignRequirementToSlot(
 
   if (teacher.id !== req.teacherId && resolvedSwitchMode !== 'THIS_SLOT_ONLY') {
     let canMigrateAll = true;
+    let extraMigratedSlots = 0;
     for (const k in state.assignments) {
       if (k === targetKey) continue;
       const a = state.assignments[k];
       if (a.reqId === req.id && a.teacherId !== teacher.id) {
+        if (a.coTeacherId !== teacher.id) extraMigratedSlots++;
         if (findTeacherConflict(teacher.id, a.dayIndex, a.periodId, courseId) || isTeacherUnavailable(teacher.id, a.dayIndex, a.periodId)) {
           canMigrateAll = false;
+        }
+      }
+    }
+    if (canMigrateAll && extraMigratedSlots > 0) {
+      const migrateLimitCheck = wouldExceedTeacherClassHoursLimit(teacher.id, targetKey, 1 + extraMigratedSlots);
+      if (migrateLimitCheck.exceeded) {
+        canMigrateAll = false;
+        if (!silent) {
+          showToast(
+            `⚠️ Solo se asignó este bloque a ${teacher.name} (${teacher.initials}): migrar todo el ramo superaría el máximo de ${migrateLimitCheck.limit} horas (${migrateLimitCheck.projected}/${migrateLimitCheck.limit}h).`,
+            'warn'
+          );
         }
       }
     }
@@ -798,6 +875,21 @@ function assignRequirementToSlot(
         `📍 Aviso de espacio: "${req.room}" también está asignado a ${otherCourse ? otherCourse.name : 'otro curso'} en este bloque.`,
         'warn'
       );
+    }
+  }
+
+  if (!silent) {
+    const teacherWasInSlot =
+      existingInSlot && (existingInSlot.teacherId === teacher.id || existingInSlot.coTeacherId === teacher.id);
+    if (!teacherWasInSlot) {
+      notifyTeacherHoursLimitProgress(teacher, getAssignedHoursForTeacher(teacher.id));
+    }
+    if (coTeacher) {
+      const coWasInSlot =
+        existingInSlot && (existingInSlot.teacherId === coTeacher.id || existingInSlot.coTeacherId === coTeacher.id);
+      if (!coWasInSlot) {
+        notifyTeacherHoursLimitProgress(coTeacher, getAssignedHoursForTeacher(coTeacher.id));
+      }
     }
   }
 
@@ -984,6 +1076,11 @@ function assignDirectCourseSubjectTeacher(
         assignRequirementToSlot(courseId, dayIndex, periodId, req.id, false, teacher.id, coTeacherId);
         return false;
       }
+      notifyTeacherHoursLimitProgress(teacher, getAssignedHoursForTeacher(teacher.id));
+      if (coTeacherId) {
+        const coT = state.teachers.find((t) => t.id === coTeacherId);
+        if (coT) notifyTeacherHoursLimitProgress(coT, getAssignedHoursForTeacher(coT.id));
+      }
       saveState();
       return true;
     }
@@ -1028,7 +1125,10 @@ function setRequirementCoTeacherQuick(reqId, coTeacherId, applyToAllExistingSlot
         applied++;
       }
     } else if (applyToAllExistingSlots || a.coTeacherId === prevCo) {
+      const alreadyAssignedHere = a.teacherId === cleanCo || a.coTeacherId === cleanCo;
+      const exceedsLimit = !alreadyAssignedHere && wouldExceedTeacherClassHoursLimit(cleanCo, null, 1).exceeded;
       if (
+        !exceedsLimit &&
         !findTeacherConflict(cleanCo, a.dayIndex, a.periodId, req.courseId) &&
         !isTeacherUnavailable(cleanCo, a.dayIndex, a.periodId)
       ) {

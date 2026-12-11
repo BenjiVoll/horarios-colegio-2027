@@ -28,6 +28,9 @@ const DAYS = [
   { index: 4, name: 'Viernes', short: 'VIE', maxClassBlocks: 6 }
 ];
 
+const MAX_TEACHER_CLASS_HOURS = 38; // Máximo absoluto de bloques de clases semanales por docente
+const TEACHER_HOURS_WARNING_THRESHOLD = 35; // Umbral de alerta preventiva al acercarse al máximo (35, 36, 37)
+
 const SUBJECTS_CATALOG = [
   { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN' },
   { shortCode: 'MAT', subject: 'MATEMÁTICA' },

@@ -1180,16 +1180,16 @@
           <input type="hidden" id="teacherIdInput" />
           <div class="form-row">
             <div class="form-group">
-              <label for="teacherInitialsInput">Sigla (Ej: ML, FF) *</label>
+              <label for="teacherInitialsInput">Sigla *</label>
               <input type="text" id="teacherInitialsInput" class="form-control" maxlength="5" placeholder="Ej: ML" required />
             </div>
             <div class="form-group">
-              <label for="teacherColorInput">Color Identificador</label>
+              <label for="teacherColorInput">Color</label>
               <input type="color" id="teacherColorInput" class="form-control color-input" value="#2563eb" />
             </div>
           </div>
           <div class="form-group">
-            <label for="teacherNameInput">Nombre Completo *</label>
+            <label for="teacherNameInput">Nombre completo *</label>
             <input type="text" id="teacherNameInput" class="form-control" placeholder="Ej: MELISSA LUENGO" required />
           </div>
           <div class="form-group">
@@ -1198,35 +1198,35 @@
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label for="teacherMaxHoursInput" title="Referencia opcional (no bloquea la asignación libre en el calendario)">Hrs Ref. Cursos (Opcional)</label>
+              <label for="teacherMaxHoursInput" title="Meta referencial de bloques en 1º a 8º Básico (máximo en horario: 38)">Horas en cursos (1º–8º)</label>
               <input type="number" id="teacherMaxHoursInput" class="form-control" min="0" max="44" value="38" />
             </div>
             <div class="form-group">
-              <label for="teacherOtherLectivasInput" title="Horas lectivas fuera de 1º-8º (Ej: Kínder, Coordinación CRA)">Otras Lectivas (Kº/CRA)</label>
+              <label for="teacherOtherLectivasInput" title="Horas pedagógicas de clases fuera de 1º a 8º (Kínder, CRA, etc.)">Otras clases (Kínder / CRA)</label>
               <input type="number" id="teacherOtherLectivasInput" class="form-control" min="0" max="44" value="0" />
             </div>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label for="teacherSepHoursInput">Horas SEP (Talleres/Co-doc.)</label>
+              <label for="teacherSepHoursInput" title="Horas pedagógicas SEP de talleres, reforzamiento o apoyo">Horas SEP</label>
               <input type="number" id="teacherSepHoursInput" class="form-control" min="0" max="30" value="0" />
             </div>
             <div class="form-group">
-              <label for="teacherContractChronoInput">Contrato (Hrs Cronológicas)</label>
+              <label for="teacherContractChronoInput" title="Jornada semanal contratada en horas cronológicas (para cálculo 65/35)">Horas de contrato *</label>
               <input type="number" id="teacherContractChronoInput" class="form-control" min="1" max="44" value="38" required />
             </div>
           </div>
           <div class="form-group">
-            <label for="teacherPieHoursInput">Horas PIE / Observación Contrato</label>
-            <input type="text" id="teacherPieHoursInput" class="form-control" placeholder="Ej: 3 PIE" />
+            <label for="teacherPieHoursInput">Horas PIE / Nota</label>
+            <input type="text" id="teacherPieHoursInput" class="form-control" placeholder="Ej: 3 hrs PIE" />
           </div>
           <div class="form-group">
-            <label for="teacherSepDetailInput">Detalle Actividades SEP / Otras Lectivas (Kº, CRA, Co-docencia)</label>
+            <label for="teacherSepDetailInput">Detalle SEP / Kínder / CRA</label>
             <textarea id="teacherSepDetailInput" class="form-control" rows="2" placeholder="Ej: Co-docencia Matemática 4º (4h), Taller Fútbol (2h)"></textarea>
           </div>
           <div class="form-group">
-            <label for="teacherNonTeachingInput">Detalle Actividades No Lectivas (35%)</label>
-            <input type="text" id="teacherNonTeachingInput" class="form-control" placeholder="Ej: Planificación 40% | Consejo Profesores | Atención Apoderados" />
+            <label for="teacherNonTeachingInput">Actividades no lectivas (35%)</label>
+            <input type="text" id="teacherNonTeachingInput" class="form-control" placeholder="Ej: Planificación | Consejo Profesores | Atención Apoderados" />
           </div>
         </div>
         <div class="modal-footer" style="justify-content:flex-end; gap:0.5rem;">

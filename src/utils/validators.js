@@ -134,11 +134,11 @@ function validateTeacherPayload(raw, teachersList, editingId = '') {
     raw.maxHours === '' || raw.maxHours === undefined || raw.maxHours === null ? 44 : raw.maxHours,
     0,
     44,
-    'Hrs Ref. Cursos (1º-8º)'
+    'Horas en cursos (1º–8º)'
   );
   if (!maxH.ok) return { ok: false, fieldId: 'teacherMaxHoursInput', error: maxH.error };
 
-  const otherH = parseBoundedInt(raw.otherLectivasHours === '' ? 0 : raw.otherLectivasHours, 0, 44, 'Otras Lectivas (Kº/CRA)');
+  const otherH = parseBoundedInt(raw.otherLectivasHours === '' ? 0 : raw.otherLectivasHours, 0, 44, 'Otras clases (Kínder / CRA)');
   if (!otherH.ok) return { ok: false, fieldId: 'teacherOtherLectivasInput', error: otherH.error };
 
   const sepH = parseBoundedInt(raw.sepHours === '' ? 0 : raw.sepHours, 0, 30, 'Horas SEP');
@@ -148,7 +148,7 @@ function validateTeacherPayload(raw, teachersList, editingId = '') {
     raw.contractChrono === '' || raw.contractChrono === undefined || raw.contractChrono === null ? 38 : raw.contractChrono,
     1,
     44,
-    'Contrato (Hrs Cronológicas)'
+    'Horas de contrato'
   );
   if (!contractH.ok) return { ok: false, fieldId: 'teacherContractChronoInput', error: contractH.error };
 

@@ -1140,7 +1140,7 @@ function initEventListeners() {
         )
       ) {
         if (nextPeriod) {
-          assignDirectCourseSubjectTeacher(
+          const okSecond = assignDirectCourseSubjectTeacher(
             courseId,
             dayIndex,
             nextPeriod.id,
@@ -1149,7 +1149,9 @@ function initEventListeners() {
             '',
             coTeacherVal || null
           );
-          showToast(`⚡ Doble bloque asignado (${nextPeriod.label} incluido).`, 'success');
+          if (okSecond) {
+            showToast(`⚡ Doble bloque asignado (${nextPeriod.label} incluido).`, 'success');
+          }
         }
         closeQuickAssignModal();
         renderAll();

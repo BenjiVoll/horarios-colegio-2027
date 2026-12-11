@@ -385,12 +385,23 @@ function updateDirectModalDoubleBlockUI() {
     return;
   }
 
+  const currentSlotKey = slotKey(courseId, dayIndex, periodId);
+  const nextSlotKey = slotKey(courseId, dayIndex, nextPeriod.id);
+  const nextAssign = state.assignments[nextSlotKey];
+  const teacherNeedsTwo =
+    !nextAssign || (nextAssign.teacherId !== teacherId && nextAssign.coTeacherId !== teacherId);
+  const coNeedsTwo =
+    Boolean(coTeacherId) &&
+    (!nextAssign || (nextAssign.teacherId !== coTeacherId && nextAssign.coTeacherId !== coTeacherId));
+
   const nextConflict =
     findTeacherConflict(teacherId, dayIndex, nextPeriod.id, courseId) ||
     isTeacherUnavailable(teacherId, dayIndex, nextPeriod.id) ||
+    wouldExceedTeacherClassHoursLimit(teacherId, currentSlotKey, teacherNeedsTwo ? 2 : 1).exceeded ||
     (coTeacherId &&
       (findTeacherConflict(coTeacherId, dayIndex, nextPeriod.id, courseId) ||
-        isTeacherUnavailable(coTeacherId, dayIndex, nextPeriod.id)));
+        isTeacherUnavailable(coTeacherId, dayIndex, nextPeriod.id) ||
+        wouldExceedTeacherClassHoursLimit(coTeacherId, currentSlotKey, coNeedsTwo ? 2 : 1).exceeded));
 
   if (nextConflict) {
     row.classList.add('hidden');
@@ -951,18 +962,25 @@ function populateDirectModalTeachers() {
   teacherSel.innerHTML = '';
   let hasSelectedOption = false;
 
-  // Ordenar: primero los libres con horas faltantes, luego libres completos, luego ocupados/no disponibles
+  const currentSlotKey = slotKey(courseId, dayIndex, periodId);
+  const maxLimit = getTeacherClassHoursLimit();
+  const warnThreshold = typeof TEACHER_HOURS_WARNING_THRESHOLD === 'number' ? TEACHER_HOURS_WARNING_THRESHOLD : 35;
+
+  // Ordenar: primero los libres con horas faltantes, luego libres completos, luego ocupados/no disponibles/en límite 38h
   const sortedTeachers = [...state.teachers]
     .map((t) => {
       const conflict = findTeacherConflict(t.id, dayIndex, periodId, courseId);
       const unavail = isTeacherUnavailable(t.id, dayIndex, periodId);
+      const assignedExcl = getAssignedHoursForTeacher(t.id, currentSlotKey);
+      const atLimit = !t.isMultiCourseWorkshop && assignedExcl >= maxLimit;
+      const nearLimit = !t.isMultiCourseWorkshop && !atLimit && assignedExcl >= warnThreshold;
       const summary = getTeacherWeeklyTargetSummary(t);
-      const rank = conflict || unavail ? 2 : summary.missing > 0 ? 0 : 1;
-      return { t, conflict, unavail, summary, rank };
+      const rank = conflict || unavail || atLimit ? 2 : summary.missing > 0 ? 0 : 1;
+      return { t, conflict, unavail, atLimit, nearLimit, assignedExcl, summary, rank };
     })
     .sort((a, b) => a.rank - b.rank || b.summary.missing - a.summary.missing || a.t.name.localeCompare(b.t.name));
 
-  sortedTeachers.forEach(({ t, conflict, unavail, summary }) => {
+  sortedTeachers.forEach(({ t, conflict, unavail, atLimit, nearLimit, assignedExcl, summary }) => {
     const opt = document.createElement('option');
     opt.value = t.id;
 
@@ -973,14 +991,18 @@ function populateDirectModalTeachers() {
     } else if (unavail) {
       opt.textContent = `🔒 [${t.initials}] ${t.name} — No disponible (${summary.assigned}h)`;
       opt.disabled = true;
+    } else if (atLimit) {
+      opt.textContent = `🚫 [${t.initials}] ${t.name} — Límite máximo (${assignedExcl}/${maxLimit}h)`;
+      opt.disabled = true;
     } else {
-      const hoursNote =
-        summary.missing > 0
-          ? `Faltan ${summary.missing}h (${summary.assigned}/${summary.target}h)`
-          : summary.target > 0
-          ? `Completo (${summary.assigned}/${summary.target}h)`
-          : `Lleva ${summary.assigned}h`;
-      opt.textContent = `✅ [${t.initials}] ${t.name} — Libre · ${hoursNote}`;
+      const hoursNote = nearLimit
+        ? `⚠️ Cerca del límite (${summary.assigned}/${maxLimit}h · quedan ${maxLimit - summary.assigned}h)`
+        : summary.missing > 0
+        ? `Faltan ${summary.missing}h (${summary.assigned}/${summary.target}h)`
+        : summary.target > 0
+        ? `Completo (${summary.assigned}/${summary.target}h)`
+        : `Lleva ${summary.assigned}/${maxLimit}h`;
+      opt.textContent = `${nearLimit ? '⚠️' : '✅'} [${t.initials}] ${t.name} — Libre · ${hoursNote}`;
       if (!hasSelectedOption && (t.id === preferredTeacherId || !preferredTeacherId)) {
         opt.selected = true;
         hasSelectedOption = true;
@@ -1011,7 +1033,10 @@ function populateDirectModalTeachers() {
       .forEach((t) => {
         const conflict = findTeacherConflict(t.id, dayIndex, periodId, courseId);
         const unavail = isTeacherUnavailable(t.id, dayIndex, periodId);
+        const assignedExcl = getAssignedHoursForTeacher(t.id, currentSlotKey);
         const totalHrs = getAssignedHoursForTeacher(t.id);
+        const atLimit = assignedExcl >= maxLimit;
+        const nearLimit = !atLimit && assignedExcl >= warnThreshold;
         const opt = document.createElement('option');
         opt.value = t.id;
         if (conflict) {
@@ -1021,8 +1046,13 @@ function populateDirectModalTeachers() {
         } else if (unavail) {
           opt.textContent = `🔒 [${t.initials}] ${t.name} — No disponible`;
           opt.disabled = true;
+        } else if (atLimit) {
+          opt.textContent = `🚫 [${t.initials}] ${t.name} — Límite máximo (${assignedExcl}/${maxLimit}h)`;
+          opt.disabled = true;
         } else {
-          opt.textContent = `🤝 [${t.initials}] ${t.name} (${totalHrs}h)`;
+          opt.textContent = nearLimit
+            ? `⚠️ [${t.initials}] ${t.name} (${totalHrs}/${maxLimit}h · cerca del límite)`
+            : `🤝 [${t.initials}] ${t.name} (${totalHrs}/${maxLimit}h)`;
           if (t.id === preferredCoId) opt.selected = true;
         }
         coTeacherSel.appendChild(opt);
@@ -1043,7 +1073,7 @@ function openQuickAssignModal(courseId, dayIndex, periodId) {
 
   document.getElementById('modalCellTitle').textContent = `${course ? course.name : ''} — ${dayName} (${period ? period.label : ''})`;
   document.getElementById('modalCellSubtitle').textContent =
-    'Elige libremente el ramo y profesor para este bloque (sin topes de horas que te bloqueen; solo se impiden topones reales).';
+    `Elige el ramo y profesor para este bloque (máximo ${getTeacherClassHoursLimit()} horas de clases por docente y sin topones reales).`;
 
   const courseReqs = state.requirements.filter((r) => r.courseId === courseId);
   const currentKey = slotKey(courseId, dayIndex, periodId);
@@ -1098,12 +1128,18 @@ function openQuickAssignModal(courseId, dayIndex, periodId) {
       const activeCo = useCo ? coTeacher : null;
       const coConflict = activeCo ? findTeacherConflict(activeCo.id, dayIndex, periodId, courseId) : null;
       const coUnavailable = activeCo ? isTeacherUnavailable(activeCo.id, dayIndex, periodId) : false;
+      const maxLimit = getTeacherClassHoursLimit();
+      const warnThreshold = typeof TEACHER_HOURS_WARNING_THRESHOLD === 'number' ? TEACHER_HOURS_WARNING_THRESHOLD : 35;
+      const teacherAtLimit = !teacher.isMultiCourseWorkshop && totalTeacherSchoolHrs >= maxLimit;
+      const teacherNearLimit = !teacher.isMultiCourseWorkshop && !teacherAtLimit && totalTeacherSchoolHrs >= warnThreshold;
+      const coTeacherSchoolHrs = activeCo ? getAssignedHoursForTeacher(activeCo.id, currentKey) : 0;
+      const coAtLimit = Boolean(activeCo && !activeCo.isMultiCourseWorkshop && coTeacherSchoolHrs >= maxLimit);
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'modal-option-btn';
 
-      let statusLabel = `${totalReqAssigned}/${req.hoursPerWeek}h en curso · Titular: ${totalTeacherSchoolHrs}h`;
+      let statusLabel = `${totalReqAssigned}/${req.hoursPerWeek}h en curso · Titular: ${totalTeacherSchoolHrs}/${maxLimit}h`;
       let badgeClass = 'badge-ok';
       let disabled = false;
 
@@ -1116,6 +1152,10 @@ function openQuickAssignModal(courseId, dayIndex, periodId) {
         statusLabel = `🔒 Profesor No Disponible`;
         badgeClass = 'badge-danger';
         disabled = true;
+      } else if (teacherAtLimit) {
+        statusLabel = `🚫 Límite máximo (${totalTeacherSchoolHrs}/${maxLimit}h)`;
+        badgeClass = 'badge-danger';
+        disabled = true;
       } else if (coConflict) {
         const otherCourse = state.courses.find((c) => c.id === coConflict.courseId);
         statusLabel = `⛔ Topón Co-docente (${activeCo.initials}) en ${otherCourse ? otherCourse.short || otherCourse.name : 'otro curso'}`;
@@ -1125,6 +1165,13 @@ function openQuickAssignModal(courseId, dayIndex, periodId) {
         statusLabel = `🔒 Co-docente (${activeCo.initials}) No Disponible`;
         badgeClass = 'badge-danger';
         disabled = true;
+      } else if (coAtLimit) {
+        statusLabel = `🚫 Co-docente (${activeCo.initials}) en límite (${coTeacherSchoolHrs}/${maxLimit}h)`;
+        badgeClass = 'badge-danger';
+        disabled = true;
+      } else if (teacherNearLimit) {
+        statusLabel = `⚠️ Cerca del límite (${totalTeacherSchoolHrs}/${maxLimit}h)`;
+        badgeClass = 'badge-warn';
       }
 
       btn.disabled = disabled;
@@ -1539,9 +1586,21 @@ function renderTeacherViewTab() {
   const nonTeachingChrono = Math.max(0, contractChrono - totalAulaChrono);
   const gapInfo = calculateTeacherGaps(teacher.id);
 
+  const maxLimit = getTeacherClassHoursLimit();
+  const warnThreshold = typeof TEACHER_HOURS_WARNING_THRESHOLD === 'number' ? TEACHER_HOURS_WARNING_THRESHOLD : 35;
+  const isAtMaxLimit = !teacher.isMultiCourseWorkshop && assignedInCourses >= maxLimit;
+  const isNearMaxLimit = !teacher.isMultiCourseWorkshop && !isAtMaxLimit && assignedInCourses >= warnThreshold;
+  const hoursPillClass = isAtMaxLimit ? 'stat-pill-danger' : isNearMaxLimit ? 'stat-pill-warn' : 'stat-pill-ok';
+  const hoursPillIcon = isAtMaxLimit ? '🚫' : isNearMaxLimit ? '⚠️' : '🗓️';
+  const hoursPillNote = isAtMaxLimit
+    ? ' · Límite máximo'
+    : isNearMaxLimit
+    ? ` · Quedan ${maxLimit - assignedInCourses}h`
+    : '';
+
   document.getElementById('teacherViewStats').innerHTML = `
     <span class="stat-pill">🏷️ Sigla: <strong>${escapeHtml(teacher.initials)}</strong></span>
-    <span class="stat-pill stat-pill-ok">🗓️ En Horario: <strong>${assignedInCourses} hrs pedag. (${assignedChrono.toFixed(1)}h cron.)</strong></span>
+    <span class="stat-pill ${hoursPillClass}" title="Máximo permitido: ${maxLimit} horas pedagógicas de clases en la semana">${hoursPillIcon} En Horario: <strong>${assignedInCourses}/${maxLimit} hrs pedag. (${assignedChrono.toFixed(1)}h cron.)${hoursPillNote}</strong></span>
     ${otherLectivas > 0 ? `<span class="stat-pill">📚 Kº/CRA: <strong>+${otherLectivas} hrs</strong></span>` : ''}
     ${sepHrs > 0 ? `<span class="stat-pill">🎯 SEP: <strong>+${sepHrs} hrs</strong></span>` : ''}
     <span class="stat-pill" title="Horas No Lectivas Cronológicas disponibles según contrato">📋 No Lectivas: <strong>${nonTeachingChrono.toFixed(1)}h cron.</strong></span>
@@ -1885,6 +1944,14 @@ function renderTeacherViewTab() {
         if (slots.length === 0) {
           if (unavailable) {
             showToast('Este bloque está marcado como No Disponible para el docente.', 'warn');
+            return;
+          }
+          const limitCheck = wouldExceedTeacherClassHoursLimit(teacher.id, null, 1);
+          if (limitCheck.exceeded) {
+            showToast(
+              `🚫 Límite máximo de ${limitCheck.limit} horas alcanzado: ${teacher.name} (${teacher.initials}) ya tiene ${limitCheck.current}/${limitCheck.limit} horas de clases. No se pueden agregar más bloques.`,
+              'error'
+            );
             return;
           }
           openTeacherSlotAssignModal(teacher.id, day.index, period.id);
