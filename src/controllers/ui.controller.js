@@ -260,8 +260,45 @@ function renderSchedulerTab() {
         if (typeof applyOfficial2027Preset === 'function') applyOfficial2027Preset(true);
       });
     } else {
-      cargaBannerEl.innerHTML = '';
-      cargaBannerEl.classList.add('hidden');
+      // Detectar si existen clases regulares (no taller de 4h) partidas a través de un recreo (p2+p3, p4+p5 o p6+p7)
+      let hasCrossBreakSplit = false;
+      const breakBoundaries = [
+        ['p2', 'p3'],
+        ['p4', 'p5'],
+        ['p6', 'p7']
+      ];
+      for (const c of state.courses) {
+        for (let dIdx = 0; dIdx < 5 && !hasCrossBreakSplit; dIdx++) {
+          for (const [bA, bB] of breakBoundaries) {
+            const a1 = state.assignments[slotKey(c.id, dIdx, bA)];
+            const a2 = state.assignments[slotKey(c.id, dIdx, bB)];
+            if (a1 && a2 && a1.reqId === a2.reqId && a1.shortCode !== 'TE') {
+              hasCrossBreakSplit = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (is2027 && hasCrossBreakSplit) {
+        cargaBannerEl.innerHTML = `
+          <div class="carga-banner-flex">
+            <div>
+              <strong>📐 Orden en bloques de 90 min (sin cortar por recreo):</strong> Se detectaron asignaturas partidas entre recreos o en horas sueltas. Haz clic al lado para agrupar todo en tramos dobles de 90 min (Lenguaje y Matemática en la mañana).
+            </div>
+            <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-xs" id="btnBannerAlign90">✨ Ordenar en bloques de 90 min</button>
+            </div>
+          </div>
+        `;
+        cargaBannerEl.classList.remove('hidden');
+        cargaBannerEl.querySelector('#btnBannerAlign90')?.addEventListener('click', () => {
+          if (typeof applyOfficial2027Preset === 'function') applyOfficial2027Preset(true);
+        });
+      } else {
+        cargaBannerEl.innerHTML = '';
+        cargaBannerEl.classList.add('hidden');
+      }
     }
   }
 

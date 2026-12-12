@@ -1250,30 +1250,31 @@ function autoScheduleForCourse(courseId, notify = true) {
             }
 
             let adjacentBonus = 0;
+            const partnerPeriod = classPeriods[pIdx ^ 1];
             const prevPeriod = classPeriods[pIdx - 1];
             const nextPeriod = classPeriods[pIdx + 1];
-            if (prevPeriod) {
-              const prevAssign = state.assignments[slotKey(courseId, day.index, prevPeriod.id)];
+            if (partnerPeriod) {
+              const partnerAssign = state.assignments[slotKey(courseId, day.index, partnerPeriod.id)];
               if (
-                prevAssign &&
-                prevAssign.reqId === req.id &&
-                prevAssign.teacherId === candTeacherId &&
+                partnerAssign &&
+                partnerAssign.reqId === req.id &&
+                partnerAssign.teacherId === candTeacherId &&
                 (sameSubjectOnDay === 1 || hasFixedDay)
               ) {
-                adjacentBonus = -45;
+                adjacentBonus = -125;
               }
             }
-            if (!adjacentBonus && nextPeriod) {
-              const nextAssign = state.assignments[slotKey(courseId, day.index, nextPeriod.id)];
-              if (
-                nextAssign &&
-                nextAssign.reqId === req.id &&
-                nextAssign.teacherId === candTeacherId &&
-                (sameSubjectOnDay === 1 || hasFixedDay)
-              ) {
-                adjacentBonus = -45;
-              }
-            }
+            const codeUpper = String(req.shortCode || '').toUpperCase();
+            const timeOfDayBias =
+              codeUpper === 'LENG' || codeUpper === 'MAT'
+                ? pIdx < 4
+                  ? -22
+                  : 22
+                : codeUpper === 'TEC' || codeUpper === 'ORI'
+                ? pIdx >= 4
+                  ? -22
+                  : 25
+                : 0;
 
             const preferredPeriodBonus =
               Array.isArray(req.preferredPeriodIds) && req.preferredPeriodIds.includes(period.id) ? -160 : 0;
@@ -1303,6 +1304,7 @@ function autoScheduleForCourse(courseId, notify = true) {
               totalClassesOnDay * 3 +
               pIdx +
               adjacentBonus +
+              timeOfDayBias +
               preferredPeriodBonus +
               teacherGapScore +
               roomPenalty +
@@ -1361,6 +1363,381 @@ function autoScheduleAllCourses(notify = true) {
   const classPeriods = state.periods.filter((p) => p.type !== 'break');
   let totalAdded = 0;
 
+  // Fase 0: Si el tablero está vacío y la grilla tiene los 8 bloques estándar (19 tramos de 90 min entre recreos),
+  // armar directamente por tramos dobles de 90 min (sin cortar ramos en recreos, con Lenguaje/Matemática en la mañana)
+  if (Object.keys(state.assignments).length === 0 && classPeriods.length === 8 && state.requirements.length > 0) {
+    const teacherById0 = new Map(state.teachers.map((t) => [t.id, t]));
+    const maxLimit0 = getTeacherClassHoursLimit();
+    const canDecomposeAll = state.courses.every((c) => {
+      const sum = state.requirements
+        .filter((r) => r.courseId === c.id && r.teacherId && teacherById0.has(r.teacherId))
+        .reduce((acc, r) => acc + Number(r.hoursPerWeek || 0), 0);
+      return sum > 0 && sum <= 38 && sum % 2 === 0;
+    });
+
+    const plannedByT0 = {};
+    state.requirements.forEach((r) => {
+      [r.teacherId, r.coTeacherId].filter(Boolean).forEach((tid) => {
+        if (!teacherById0.get(tid)?.isMultiCourseWorkshop) {
+          plannedByT0[tid] = (plannedByT0[tid] || 0) + Number(r.hoursPerWeek || 0);
+        }
+      });
+    });
+    const withinTeacherCap0 = Object.values(plannedByT0).every((h) => h <= maxLimit0);
+
+    if (canDecomposeAll && withinTeacherCap0) {
+      const windows0 = [];
+      for (const day of DAYS) {
+        const maxT = day.index === 4 ? 3 : 4;
+        for (let t = 0; t < maxT; t++) {
+          const pA = classPeriods[t * 2];
+          const pB = classPeriods[t * 2 + 1];
+          if (!isPeriodDisabledOnDay(pA, day.index) && !isPeriodDisabledOnDay(pB, day.index)) {
+            windows0.push({ day: day.index, t, pA: pA.id, pB: pB.id });
+          }
+        }
+      }
+
+      const courseBlocks0 = {};
+      for (const c of state.courses) {
+        const creqs = state.requirements.filter((r) => r.courseId === c.id && r.teacherId && teacherById0.has(r.teacherId));
+        const blocks = [];
+        const singles = [];
+        for (const r of creqs) {
+          const hrs = Number(r.hoursPerWeek || 0);
+          const pairs = Math.floor(hrs / 2);
+          const rem = hrs % 2;
+          const hasF = r.fixedDayIndex !== undefined && r.fixedDayIndex !== null && r.fixedDayIndex !== '';
+          if (hasF) {
+            const pref = Array.isArray(r.preferredPeriodIds) ? r.preferredPeriodIds : [];
+            for (let i = 0; i < pairs; i++) {
+              const subPref = pref.slice(i * 2, i * 2 + 2);
+              blocks.push({
+                courseId: c.id,
+                reqA: r,
+                reqB: r,
+                fixedDay: Number(r.fixedDayIndex),
+                prefPair: subPref.length === 2 ? subPref : null,
+                isSplitSingle: false
+              });
+            }
+          } else {
+            for (let i = 0; i < pairs; i++) {
+              blocks.push({ courseId: c.id, reqA: r, reqB: r, fixedDay: null, prefPair: null, isSplitSingle: false });
+            }
+          }
+          if (rem === 1) singles.push(r);
+        }
+        const orderPriority = ['HIST', 'TEC', 'CN', 'ORI', 'MUS'];
+        singles.sort((a, b) => orderPriority.indexOf(a.shortCode) - orderPriority.indexOf(b.shortCode));
+        if (singles.length === 4 && singles.some((s) => s.shortCode === 'MUS')) {
+          const tec = singles.find((s) => s.shortCode === 'TEC');
+          const ori = singles.find((s) => s.shortCode === 'ORI');
+          const others = singles.filter((s) => s !== tec && s !== ori);
+          if (tec && ori && others.length === 2) {
+            blocks.push({ courseId: c.id, reqA: others[0], reqB: others[1], fixedDay: null, prefPair: null, isSplitSingle: true });
+            blocks.push({ courseId: c.id, reqA: tec, reqB: ori, fixedDay: null, prefPair: null, isSplitSingle: true });
+          } else {
+            for (let i = 0; i + 1 < singles.length; i += 2) {
+              blocks.push({ courseId: c.id, reqA: singles[i], reqB: singles[i + 1], fixedDay: null, prefPair: null, isSplitSingle: true });
+            }
+          }
+        } else {
+          for (let i = 0; i + 1 < singles.length; i += 2) {
+            blocks.push({ courseId: c.id, reqA: singles[i], reqB: singles[i + 1], fixedDay: null, prefPair: null, isSplitSingle: true });
+          }
+        }
+        courseBlocks0[c.id] = blocks;
+      }
+
+      const trialAssign = {};
+      const placedW0 = {};
+      const busy0 = new Map();
+
+      const addS0 = (courseId, day, pid, req) => {
+        const a = {
+          courseId,
+          dayIndex: day,
+          periodId: pid,
+          reqId: req.id,
+          teacherId: req.teacherId,
+          coTeacherId: req.coTeacherId || null,
+          subject: req.subject,
+          shortCode: req.shortCode || req.subject.slice(0, 4).toUpperCase(),
+          room: (req.room || '').trim()
+        };
+        trialAssign[slotKey(courseId, day, pid)] = a;
+        [a.teacherId, a.coTeacherId].filter(Boolean).forEach((tid) => {
+          if (teacherById0.get(tid)?.isMultiCourseWorkshop) return;
+          const bk = `${tid}__${day}__${pid}`;
+          let arr = busy0.get(bk);
+          if (!arr) {
+            arr = [];
+            busy0.set(bk, arr);
+          }
+          arr.push(a);
+        });
+      };
+      const remS0 = (courseId, day, pid) => {
+        const k = slotKey(courseId, day, pid);
+        const a = trialAssign[k];
+        if (!a) return;
+        delete trialAssign[k];
+        [a.teacherId, a.coTeacherId].filter(Boolean).forEach((tid) => {
+          if (teacherById0.get(tid)?.isMultiCourseWorkshop) return;
+          const arr = busy0.get(`${tid}__${day}__${pid}`);
+          if (arr) {
+            const idx = arr.indexOf(a);
+            if (idx >= 0) arr.splice(idx, 1);
+          }
+        });
+      };
+      const putW0 = (w, block, sw = false) => {
+        placedW0[`${block.courseId}__${w.day}__${w.t}`] = { block, swapped: sw, w };
+        addS0(block.courseId, w.day, w.pA, sw ? block.reqB : block.reqA);
+        addS0(block.courseId, w.day, w.pB, sw ? block.reqA : block.reqB);
+      };
+      const clearW0 = (courseId, w) => {
+        const wk = `${courseId}__${w.day}__${w.t}`;
+        const cur = placedW0[wk];
+        if (!cur) return null;
+        delete placedW0[wk];
+        remS0(courseId, w.day, w.pA);
+        remS0(courseId, w.day, w.pB);
+        return cur.block;
+      };
+      const isReqUnavail0 = (req, day, pid) =>
+        isTeacherUnavailable(req.teacherId, day, pid) || (req.coTeacherId && isTeacherUnavailable(req.coTeacherId, day, pid));
+      const clashes0 = (req, day, pid, ignoreCourse) => {
+        const res = [];
+        [req.teacherId, req.coTeacherId].filter(Boolean).forEach((tid) => {
+          if (teacherById0.get(tid)?.isMultiCourseWorkshop) return;
+          for (const a of busy0.get(`${tid}__${day}__${pid}`) || []) {
+            if (a.courseId !== ignoreCourse) res.push(a);
+          }
+        });
+        return res;
+      };
+
+      const unplaced0 = [];
+      let fixedOk = true;
+      for (const c of state.courses) {
+        for (const b of courseBlocks0[c.id]) {
+          if (b.fixedDay !== null) {
+            const candW =
+              windows0.find(
+                (w) =>
+                  w.day === b.fixedDay &&
+                  b.prefPair &&
+                  w.pA === b.prefPair[0] &&
+                  w.pB === b.prefPair[1] &&
+                  !placedW0[`${c.id}__${w.day}__${w.t}`] &&
+                  !isReqUnavail0(b.reqA, w.day, w.pA) &&
+                  !isReqUnavail0(b.reqB, w.day, w.pB)
+              ) ||
+              windows0.find(
+                (w) =>
+                  w.day === b.fixedDay &&
+                  !placedW0[`${c.id}__${w.day}__${w.t}`] &&
+                  !isReqUnavail0(b.reqA, w.day, w.pA) &&
+                  !isReqUnavail0(b.reqB, w.day, w.pB)
+              );
+            if (candW) putW0(candW, b, false);
+            else fixedOk = false;
+          } else {
+            unplaced0.push(b);
+          }
+        }
+      }
+
+      if (fixedOk) {
+        const maxLoad0 = (b) =>
+          Math.max(
+            ...[b.reqA.teacherId, b.reqA.coTeacherId, b.reqB.teacherId, b.reqB.coTeacherId]
+              .filter(Boolean)
+              .map((id) => plannedByT0[id] || 0)
+          );
+        unplaced0.sort((a, b) => maxLoad0(b) - maxLoad0(a));
+
+        const prefScore0 = (block, w) => {
+          const isFC = ['c1', 'c2', 'c3', 'c4'].includes(block.courseId);
+          const codes = [block.reqA.shortCode, block.reqB.shortCode];
+          let sc = 0;
+          for (let t = 0; t < 4; t++) {
+            if (t === w.t) continue;
+            const ex = placedW0[`${block.courseId}__${w.day}__${t}`];
+            if (ex && (codes.includes(ex.block.reqA.shortCode) || codes.includes(ex.block.reqB.shortCode))) sc += 400;
+          }
+          if (codes[0] === 'LENG' || codes[0] === 'MAT') sc += isFC ? (w.t <= 1 ? w.t * 5 : 90 + w.t * 20) : w.t <= 2 ? w.t * 8 : 50;
+          else if (block.isSplitSingle) sc += w.t >= 2 ? 0 : 220;
+          else if (['ART', 'MUS', 'REL'].includes(codes[0])) sc += isFC ? (w.t >= 2 ? 0 : w.t === 1 ? 15 : 45) : w.t >= 1 ? 0 : 25;
+          return sc;
+        };
+
+        const tryDirect0 = (block) => {
+          let best = null;
+          let bestSc = Infinity;
+          const opts = block.reqA.id === block.reqB.id ? [false] : [false, true];
+          for (const w of windows0) {
+            if (placedW0[`${block.courseId}__${w.day}__${w.t}`]) continue;
+            for (const sw of opts) {
+              const r1 = sw ? block.reqB : block.reqA;
+              const r2 = sw ? block.reqA : block.reqB;
+              if (isReqUnavail0(r1, w.day, w.pA) || isReqUnavail0(r2, w.day, w.pB)) continue;
+              if (clashes0(r1, w.day, w.pA, block.courseId).length > 0) continue;
+              if (clashes0(r2, w.day, w.pB, block.courseId).length > 0) continue;
+              const sc = prefScore0(block, w);
+              if (sc < bestSc) {
+                bestSc = sc;
+                best = { w, sw };
+              }
+            }
+          }
+          if (best) {
+            putW0(best.w, block, best.sw);
+            return true;
+          }
+          return false;
+        };
+
+        const q0 = [];
+        for (const b of unplaced0) {
+          if (!tryDirect0(b)) q0.push(b);
+        }
+
+        let seed0 = 77;
+        const rand0 = (n) => {
+          seed0 = (seed0 * 1664525 + 1013904223) >>> 0;
+          return seed0 % n;
+        };
+        let iter0 = 0;
+        const tabu0 = new Map();
+
+        while (q0.length > 0 && iter0 < 25000) {
+          iter0++;
+          const block = q0.shift();
+          if (tryDirect0(block)) continue;
+          const opts = block.reqA.id === block.reqB.id ? [false] : [false, true];
+          let bestPick = null;
+          let bestCost = Infinity;
+          for (const w of windows0) {
+            const occ = placedW0[`${block.courseId}__${w.day}__${w.t}`];
+            if (occ && occ.block.fixedDay !== null) continue;
+            for (const sw of opts) {
+              const r1 = sw ? block.reqB : block.reqA;
+              const r2 = sw ? block.reqA : block.reqB;
+              if (isReqUnavail0(r1, w.day, w.pA) || isReqUnavail0(r2, w.day, w.pB)) continue;
+              const cl1 = clashes0(r1, w.day, w.pA, block.courseId);
+              const cl2 = clashes0(r2, w.day, w.pB, block.courseId);
+              const cw = new Map();
+              let touchesF = false;
+              for (const a of [...cl1, ...cl2]) {
+                const owk = `${a.courseId}__${w.day}__${w.t}`;
+                const oocc = placedW0[owk];
+                if (!oocc || oocc.block.fixedDay !== null) {
+                  touchesF = true;
+                  break;
+                }
+                cw.set(owk, oocc);
+              }
+              if (touchesF) continue;
+              const evict = (occ ? 1 : 0) + cw.size;
+              const bKey = `${block.courseId}:${block.reqA.shortCode}+${block.reqB.shortCode}`;
+              const tUntil = tabu0.get(`${bKey}__${w.day}__${w.t}`) || 0;
+              const cost = evict * 14 + prefScore0(block, w) / 40 + (tUntil > iter0 ? 120 : 0) + rand0(5);
+              if (cost < bestCost) {
+                bestCost = cost;
+                bestPick = { w, sw, occ, cw };
+              }
+            }
+          }
+          if (!bestPick) break;
+          const { w, sw, occ, cw } = bestPick;
+          if (occ) {
+            const eb = clearW0(block.courseId, w);
+            tabu0.set(`${eb.courseId}:${eb.reqA.shortCode}+${eb.reqB.shortCode}__${w.day}__${w.t}`, iter0 + 16);
+            q0.push(eb);
+          }
+          for (const [, oocc] of cw) {
+            const eb = clearW0(oocc.block.courseId, oocc.w);
+            if (eb) {
+              tabu0.set(`${eb.courseId}:${eb.reqA.shortCode}+${eb.reqB.shortCode}__${w.day}__${w.t}`, iter0 + 16);
+              q0.push(eb);
+            }
+          }
+          putW0(w, block, sw);
+        }
+
+        if (q0.length === 0) {
+          const totalCourseSc0 = (cid) =>
+            windows0.reduce((acc, w) => {
+              const occ = placedW0[`${cid}__${w.day}__${w.t}`];
+              return acc + (occ && occ.block.fixedDay === null ? prefScore0(occ.block, w) : 0);
+            }, 0);
+
+          for (const c of state.courses) {
+            for (let pass = 0; pass < 3; pass++) {
+              for (let i = 0; i < windows0.length; i++) {
+                for (let j = i + 1; j < windows0.length; j++) {
+                  const w1 = windows0[i];
+                  const w2 = windows0[j];
+                  const o1 = placedW0[`${c.id}__${w1.day}__${w1.t}`];
+                  const o2 = placedW0[`${c.id}__${w2.day}__${w2.t}`];
+                  if (!o1 || !o2 || o1.block.fixedDay !== null || o2.block.fixedDay !== null) continue;
+                  const b1 = o1.block;
+                  const b2 = o2.block;
+                  const sw1Opts = b1.reqA.id === b1.reqB.id ? [false] : [false, true];
+                  const sw2Opts = b2.reqA.id === b2.reqB.id ? [false] : [false, true];
+                  const before = totalCourseSc0(c.id);
+                  const orig1 = o1.swapped;
+                  const orig2 = o2.swapped;
+                  clearW0(c.id, w1);
+                  clearW0(c.id, w2);
+                  let imp = false;
+                  for (const sw1 of sw1Opts) {
+                    if (imp) break;
+                    const r1A = sw1 ? b1.reqB : b1.reqA;
+                    const r1B = sw1 ? b1.reqA : b1.reqB;
+                    if (isReqUnavail0(r1A, w2.day, w2.pA) || isReqUnavail0(r1B, w2.day, w2.pB)) continue;
+                    if (clashes0(r1A, w2.day, w2.pA, c.id).length > 0 || clashes0(r1B, w2.day, w2.pB, c.id).length > 0) continue;
+                    for (const sw2 of sw2Opts) {
+                      const r2A = sw2 ? b2.reqB : b2.reqA;
+                      const r2B = sw2 ? b2.reqA : b2.reqB;
+                      if (isReqUnavail0(r2A, w1.day, w1.pA) || isReqUnavail0(r2B, w1.day, w1.pB)) continue;
+                      if (clashes0(r2A, w1.day, w1.pA, c.id).length > 0 || clashes0(r2B, w1.day, w1.pB, c.id).length > 0) continue;
+                      putW0(w2, b1, sw1);
+                      putW0(w1, b2, sw2);
+                      if (totalCourseSc0(c.id) < before) {
+                        imp = true;
+                        break;
+                      }
+                      clearW0(c.id, w2);
+                      clearW0(c.id, w1);
+                    }
+                  }
+                  if (!imp) {
+                    putW0(w1, b1, orig1);
+                    putW0(w2, b2, orig2);
+                  }
+                }
+              }
+            }
+          }
+
+          state.assignments = trialAssign;
+          totalAdded = Object.keys(trialAssign).length;
+          state.courses.forEach((c) => syncRequirementsFromAssignments(c.id));
+          saveState();
+          renderAll();
+          if (notify) {
+            showToast(`🚀 Todos los cursos (1º a 8º) quedaron cuadrados al 100% en bloques de 90 min con 0 topones.`, 'success');
+          }
+          return { added: totalAdded, pending: 0 };
+        }
+      }
+    }
+  }
+
   // Helper para ubicar hasta `maxBlocksToAdd` de un requerimiento específico usando el mismo motor de puntaje
   const placeUpToForReq = (req, maxBlocksToAdd) => {
     let addedHere = 0;
@@ -1409,20 +1786,26 @@ function autoScheduleAllCourses(notify = true) {
             }
 
             let adjacentBonus = 0;
+            const partnerPeriod = classPeriods[pIdx ^ 1];
             const prevPeriod = classPeriods[pIdx - 1];
             const nextPeriod = classPeriods[pIdx + 1];
-            if (prevPeriod) {
-              const prevAssign = state.assignments[slotKey(courseId, day.index, prevPeriod.id)];
-              if (prevAssign && prevAssign.reqId === req.id && prevAssign.teacherId === candTeacherId && (sameSubjectOnDay === 1 || hasFixedDay)) {
-                adjacentBonus = -45;
+            if (partnerPeriod) {
+              const partnerAssign = state.assignments[slotKey(courseId, day.index, partnerPeriod.id)];
+              if (partnerAssign && partnerAssign.reqId === req.id && partnerAssign.teacherId === candTeacherId && (sameSubjectOnDay === 1 || hasFixedDay)) {
+                adjacentBonus = -125;
               }
             }
-            if (!adjacentBonus && nextPeriod) {
-              const nextAssign = state.assignments[slotKey(courseId, day.index, nextPeriod.id)];
-              if (nextAssign && nextAssign.reqId === req.id && nextAssign.teacherId === candTeacherId && (sameSubjectOnDay === 1 || hasFixedDay)) {
-                adjacentBonus = -45;
-              }
-            }
+            const codeUpper = String(req.shortCode || '').toUpperCase();
+            const timeOfDayBias =
+              codeUpper === 'LENG' || codeUpper === 'MAT'
+                ? pIdx < 4
+                  ? -22
+                  : 22
+                : codeUpper === 'TEC' || codeUpper === 'ORI'
+                ? pIdx >= 4
+                  ? -22
+                  : 25
+                : 0;
 
             const preferredPeriodBonus =
               Array.isArray(req.preferredPeriodIds) && req.preferredPeriodIds.includes(period.id) ? -160 : 0;
@@ -1446,6 +1829,7 @@ function autoScheduleAllCourses(notify = true) {
               totalClassesOnDay * 3 +
               pIdx +
               adjacentBonus +
+              timeOfDayBias +
               preferredPeriodBonus +
               teacherGapScore +
               roomPenalty +
@@ -1627,15 +2011,23 @@ function autoScheduleAllCourses(notify = true) {
           const ex = working[slotKey(req.courseId, s.day, cp.id)];
           if (ex && ex.reqId === req.id) sameDay++;
         }
-        const prevP = classPeriods[s.pIdx - 1];
-        const nextP = classPeriods[s.pIdx + 1];
+        const partnerP = classPeriods[s.pIdx ^ 1];
         const adj =
-          sameDay === 1 &&
-          ((prevP && working[slotKey(req.courseId, s.day, prevP.id)]?.reqId === req.id) ||
-            (nextP && working[slotKey(req.courseId, s.day, nextP.id)]?.reqId === req.id))
-            ? -45
+          sameDay === 1 && partnerP && working[slotKey(req.courseId, s.day, partnerP.id)]?.reqId === req.id
+            ? -125
             : 0;
-        const score = (sameDay >= 2 ? 500 : sameDay * 60) + adj + s.pIdx;
+        const codeUpper = String(req.shortCode || '').toUpperCase();
+        const timeBias =
+          codeUpper === 'LENG' || codeUpper === 'MAT'
+            ? s.pIdx < 4
+              ? -22
+              : 22
+            : codeUpper === 'TEC' || codeUpper === 'ORI'
+            ? s.pIdx >= 4
+              ? -22
+              : 25
+            : 0;
+        const score = (sameDay >= 2 ? 500 : sameDay * 60) + adj + timeBias + s.pIdx;
         if (score < bestScore) {
           bestScore = score;
           best = s;
@@ -1658,7 +2050,7 @@ function autoScheduleAllCourses(notify = true) {
 
     let iter = 0;
     const tabu = new Map();
-    while (unplaced.length > 0 && iter < 20000) {
+    while (unplaced.length > 0 && iter < 40000) {
       iter++;
       const req = unplaced.shift();
       if (placeDirect(req)) {
@@ -1726,7 +2118,7 @@ function autoScheduleAllCourses(notify = true) {
       for (const k in bestSnapshot) addWork({ ...bestSnapshot[k] });
     }
 
-    // Pulido pedagógico intra-curso
+    // Pulido pedagógico intra-curso respetando tramos de 90 min entre recreos (p1+p2, p3+p4, p5+p6, p7+p8) y mañana troncal
     const courseCost = (courseId) => {
       let pen = 0;
       for (const day of DAYS) {
@@ -1735,11 +2127,23 @@ function autoScheduleAllCourses(notify = true) {
           const a = working[slotKey(courseId, day.index, classPeriods[pi].id)];
           if (!a) continue;
           counts[a.reqId] = (counts[a.reqId] || 0) + 1;
-          const prev = pi > 0 ? working[slotKey(courseId, day.index, classPeriods[pi - 1].id)] : null;
-          if (prev && prev.reqId === a.reqId) pen -= 15;
+          const code = String(a.shortCode || '').toUpperCase();
+          if (code === 'LENG' || code === 'MAT') pen += pi < 4 ? -8 : 12;
+          else if (code === 'TEC' || code === 'ORI') pen += pi >= 4 ? -8 : 15;
+          if (pi % 2 === 1) {
+            const partner = working[slotKey(courseId, day.index, classPeriods[pi - 1].id)];
+            if (partner && partner.reqId === a.reqId) pen -= 65;
+          } else if (pi > 0) {
+            const acrossBreak = working[slotKey(courseId, day.index, classPeriods[pi - 1].id)];
+            if (acrossBreak && acrossBreak.reqId === a.reqId) pen += 90;
+          }
         }
         for (const rid in counts) {
-          if (!hasFixed(reqById.get(rid)) && counts[rid] > 2) pen += (counts[rid] - 2) * 200;
+          const r = reqById.get(rid);
+          if (!hasFixed(r)) {
+            if (counts[rid] > 2) pen += (counts[rid] - 2) * 240;
+            else if (counts[rid] === 1 && Number(r?.hoursPerWeek || 0) % 2 === 0) pen += 55;
+          }
         }
       }
       return pen;

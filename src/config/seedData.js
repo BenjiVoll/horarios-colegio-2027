@@ -383,27 +383,111 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
   const assignments = {};
 
   if (includeScheduleAssignments && requirements.length > 0) {
-    const classPeriods = periods.filter((p) => p.type !== 'break');
     const teacherById = new Map(teachers.map((t) => [t.id, t]));
-    const reqById = new Map(requirements.map((r) => [r.id, r]));
-    const isSlotDisabled = (period, dayIdx) =>
-      period.type === 'break' || (dayIdx === 4 && period.type === 'class_mon_thu');
 
-    const slots = [];
+    // 19 tramos naturales de 90 minutos entre recreos (evita partir clases de 2h a través de un recreo):
+    // Tramo 1: p1+p2 (08:15-09:45), Tramo 2: p3+p4 (10:05-11:35), Tramo 3: p5+p6 (11:55-13:25), Tramo 4: p7+p8 (14:10-15:40, Lun-Jue)
+    const TRAMO_PAIRS = [
+      ['p1', 'p2'],
+      ['p3', 'p4'],
+      ['p5', 'p6'],
+      ['p7', 'p8']
+    ];
+    const windows = [];
     for (let day = 0; day < 5; day++) {
-      for (let pi = 0; pi < classPeriods.length; pi++) {
-        const p = classPeriods[pi];
-        if (!isSlotDisabled(p, day)) slots.push({ day, periodId: p.id, pIdx: pi });
+      const maxT = day === 4 ? 3 : 4;
+      for (let t = 0; t < maxT; t++) {
+        windows.push({ day, t, pA: TRAMO_PAIRS[t][0], pB: TRAMO_PAIRS[t][1] });
       }
     }
 
+    // Descomponer cada curso en 19 bloques de 90 min (ramos pares en [R, R] y horas impares agrupadas en [R1, R2], ej. HIST+TEC y CN+ORI)
+    const courseBlocks = {};
+    for (const c of courses) {
+      const creqs = requirements.filter((r) => r.courseId === c.id);
+      const blocks = [];
+      const singles = [];
+
+      for (const r of creqs) {
+        const pairs = Math.floor(r.hoursPerWeek / 2);
+        const rem = r.hoursPerWeek % 2;
+        if (r.fixedDayIndex !== undefined && r.fixedDayIndex !== null) {
+          const pref = Array.isArray(r.preferredPeriodIds) ? r.preferredPeriodIds : [];
+          for (let i = 0; i < pairs; i++) {
+            const subPref = pref.slice(i * 2, i * 2 + 2);
+            blocks.push({
+              courseId: c.id,
+              reqA: r,
+              reqB: r,
+              fixedDay: Number(r.fixedDayIndex),
+              prefPair: subPref.length === 2 ? subPref : null,
+              isSplitSingle: false
+            });
+          }
+        } else {
+          for (let i = 0; i < pairs; i++) {
+            blocks.push({ courseId: c.id, reqA: r, reqB: r, fixedDay: null, prefPair: null, isSplitSingle: false });
+          }
+        }
+        if (rem === 1) singles.push(r);
+      }
+
+      const orderPriority = ['HIST', 'TEC', 'CN', 'ORI', 'MUS'];
+      singles.sort((a, b) => orderPriority.indexOf(a.shortCode) - orderPriority.indexOf(b.shortCode));
+      if (singles.length === 4 && singles.some((s) => s.shortCode === 'MUS')) {
+        const tec = singles.find((s) => s.shortCode === 'TEC');
+        const ori = singles.find((s) => s.shortCode === 'ORI');
+        const others = singles.filter((s) => s !== tec && s !== ori);
+        blocks.push({
+          courseId: c.id,
+          reqA: others[0],
+          reqB: others[1],
+          fixedDay: null,
+          prefPair: null,
+          isSplitSingle: true
+        });
+        blocks.push({
+          courseId: c.id,
+          reqA: tec,
+          reqB: ori,
+          fixedDay: null,
+          prefPair: null,
+          isSplitSingle: true
+        });
+      } else {
+        for (let i = 0; i + 1 < singles.length; i += 2) {
+          blocks.push({
+            courseId: c.id,
+            reqA: singles[i],
+            reqB: singles[i + 1],
+            fixedDay: null,
+            prefPair: null,
+            isSplitSingle: true
+          });
+        }
+      }
+      courseBlocks[c.id] = blocks;
+    }
+
+    const placedWindow = {};
     const busyMap = new Map();
-    const addAssign = (a) => {
-      const k = `${a.courseId}__${a.dayIndex}__${a.periodId}`;
-      assignments[k] = a;
+
+    const addSingle = (courseId, day, pid, req) => {
+      const a = {
+        courseId,
+        dayIndex: day,
+        periodId: pid,
+        reqId: req.id,
+        teacherId: req.teacherId,
+        coTeacherId: req.coTeacherId || null,
+        subject: req.subject,
+        shortCode: req.shortCode,
+        room: req.room || ''
+      };
+      assignments[`${courseId}__${day}__${pid}`] = a;
       [a.teacherId, a.coTeacherId].filter(Boolean).forEach((tid) => {
         if (teacherById.get(tid)?.isMultiCourseWorkshop) return;
-        const bk = `${tid}__${a.dayIndex}__${a.periodId}`;
+        const bk = `${tid}__${day}__${pid}`;
         let arr = busyMap.get(bk);
         if (!arr) {
           arr = [];
@@ -413,13 +497,14 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       });
     };
 
-    const removeAssign = (k) => {
+    const removeSingle = (courseId, day, pid) => {
+      const k = `${courseId}__${day}__${pid}`;
       const a = assignments[k];
       if (!a) return;
       delete assignments[k];
       [a.teacherId, a.coTeacherId].filter(Boolean).forEach((tid) => {
         if (teacherById.get(tid)?.isMultiCourseWorkshop) return;
-        const bk = `${tid}__${a.dayIndex}__${a.periodId}`;
+        const bk = `${tid}__${day}__${pid}`;
         const arr = busyMap.get(bk);
         if (arr) {
           const idx = arr.indexOf(a);
@@ -428,48 +513,36 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       });
     };
 
-    const getClashes = (tid, day, pid, ignoreCourse) => {
-      if (!tid || teacherById.get(tid)?.isMultiCourseWorkshop) return [];
-      const arr = busyMap.get(`${tid}__${day}__${pid}`);
-      if (!arr || arr.length === 0) return [];
-      return arr.filter((a) => a.courseId !== ignoreCourse);
+    const putWindowBlock = (w, block, swapped = false) => {
+      const r1 = swapped ? block.reqB : block.reqA;
+      const r2 = swapped ? block.reqA : block.reqB;
+      placedWindow[`${block.courseId}__${w.day}__${w.t}`] = { block, swapped, w };
+      addSingle(block.courseId, w.day, w.pA, r1);
+      addSingle(block.courseId, w.day, w.pB, r2);
     };
 
-    const makeAssign = (req, day, pid) => ({
-      courseId: req.courseId,
-      dayIndex: day,
-      periodId: pid,
-      reqId: req.id,
-      teacherId: req.teacherId,
-      coTeacherId: req.coTeacherId || null,
-      subject: req.subject,
-      shortCode: req.shortCode,
-      room: req.room || ''
-    });
+    const clearWindowBlock = (courseId, w) => {
+      const wk = `${courseId}__${w.day}__${w.t}`;
+      const cur = placedWindow[wk];
+      if (!cur) return null;
+      delete placedWindow[wk];
+      removeSingle(courseId, w.day, w.pA);
+      removeSingle(courseId, w.day, w.pB);
+      return cur.block;
+    };
 
-    // 1. Fijar primero talleres con día fijo (Martes TE, Jueves TR) en sus bloques preferidos
-    requirements
-      .filter((r) => r.fixedDayIndex !== undefined && r.fixedDayIndex !== null)
-      .forEach((r) => {
-        const day = Number(r.fixedDayIndex);
-        const pref = Array.isArray(r.preferredPeriodIds) ? r.preferredPeriodIds : [];
-        const ordered = [
-          ...classPeriods.filter((p) => pref.includes(p.id)),
-          ...classPeriods.filter((p) => !pref.includes(p.id))
-        ];
-        let placed = 0;
-        for (const p of ordered) {
-          if (placed >= r.hoursPerWeek) break;
-          if (isSlotDisabled(p, day)) continue;
-          const k = `${r.courseId}__${day}__${p.id}`;
-          if (!assignments[k]) {
-            addAssign(makeAssign(r, day, p.id));
-            placed++;
-          }
+    const getClashesAt = (req, day, pid, ignoreCourse) => {
+      const res = [];
+      [req.teacherId, req.coTeacherId].filter(Boolean).forEach((tid) => {
+        if (teacherById.get(tid)?.isMultiCourseWorkshop) return;
+        const arr = busyMap.get(`${tid}__${day}__${pid}`) || [];
+        for (const a of arr) {
+          if (a.courseId !== ignoreCourse) res.push(a);
         }
       });
+      return res;
+    };
 
-    // 2. Ordenar unidades de clase priorizando docentes con carga de 38h para garantizar 38/38
     const plannedLoadByTeacher = {};
     requirements.forEach((r) => {
       [r.teacherId, r.coTeacherId].filter(Boolean).forEach((tid) => {
@@ -477,167 +550,212 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       });
     });
 
-    const units = [];
-    requirements
-      .filter((r) => r.fixedDayIndex === undefined || r.fixedDayIndex === null)
-      .forEach((r) => {
-        for (let i = 0; i < r.hoursPerWeek; i++) units.push(r);
-      });
+    // 1. Fijar talleres de día fijo (Martes TE y Jueves TR) en sus tramos de 90 min
+    const unplaced = [];
+    for (const c of courses) {
+      for (const b of courseBlocks[c.id]) {
+        if (b.fixedDay !== null) {
+          const candW =
+            windows.find((w) => w.day === b.fixedDay && b.prefPair && w.pA === b.prefPair[0] && w.pB === b.prefPair[1]) ||
+            windows.find((w) => w.day === b.fixedDay && !placedWindow[`${c.id}__${w.day}__${w.t}`]);
+          if (candW) putWindowBlock(candW, b, false);
+        } else {
+          unplaced.push(b);
+        }
+      }
+    }
 
-    units.sort((a, b) => {
-      const la = Math.max(
-        plannedLoadByTeacher[a.teacherId] || 0,
-        a.coTeacherId ? plannedLoadByTeacher[a.coTeacherId] || 0 : 0
-      );
-      const lb = Math.max(
-        plannedLoadByTeacher[b.teacherId] || 0,
-        b.coTeacherId ? plannedLoadByTeacher[b.coTeacherId] || 0 : 0
-      );
-      return lb - la || b.hoursPerWeek - a.hoursPerWeek;
-    });
+    const blockMaxLoad = (b) => {
+      const ids = [b.reqA.teacherId, b.reqA.coTeacherId, b.reqB.teacherId, b.reqB.coTeacherId].filter(Boolean);
+      return Math.max(...ids.map((id) => plannedLoadByTeacher[id] || 0));
+    };
+    unplaced.sort((a, b) => blockMaxLoad(b) - blockMaxLoad(a));
 
-    const placeDirect = (req) => {
+    // Puntaje pedagógico: Lenguaje y Matemática en la mañana (Tramos 1-2), bloques 1h+1h y artístico-culturales en Tramos 3-4, sin repetir ramo en el día
+    const windowPrefScore = (block, w) => {
+      const isFirstCycle = ['c1', 'c2', 'c3', 'c4'].includes(block.courseId);
+      const codes = [block.reqA.shortCode, block.reqB.shortCode];
+      let score = 0;
+
+      for (let t = 0; t < 4; t++) {
+        if (t === w.t) continue;
+        const ex = placedWindow[`${block.courseId}__${w.day}__${t}`];
+        if (!ex) continue;
+        if (codes.includes(ex.block.reqA.shortCode) || codes.includes(ex.block.reqB.shortCode)) {
+          score += 400;
+        }
+      }
+
+      if (codes[0] === 'LENG' || codes[0] === 'MAT') {
+        score += isFirstCycle ? (w.t <= 1 ? w.t * 5 : 90 + w.t * 20) : w.t <= 2 ? w.t * 8 : 50;
+      } else if (block.isSplitSingle) {
+        score += w.t >= 2 ? 0 : 220;
+      } else if (['ART', 'MUS', 'REL'].includes(codes[0])) {
+        score += isFirstCycle ? (w.t >= 2 ? 0 : w.t === 1 ? 15 : 45) : w.t >= 1 ? 0 : 25;
+      }
+      return score;
+    };
+
+    const tryDirectWindow = (block) => {
       let best = null;
       let bestScore = Infinity;
-      for (const s of slots) {
-        const k = `${req.courseId}__${s.day}__${s.periodId}`;
-        if (assignments[k]) continue;
-        if (getClashes(req.teacherId, s.day, s.periodId, req.courseId).length > 0) continue;
-        if (req.coTeacherId && getClashes(req.coTeacherId, s.day, s.periodId, req.courseId).length > 0) continue;
-
-        let sameDay = 0;
-        for (const p of classPeriods) {
-          const ex = assignments[`${req.courseId}__${s.day}__${p.id}`];
-          if (ex && ex.reqId === req.id) sameDay++;
-        }
-        const prevP = classPeriods[s.pIdx - 1];
-        const nextP = classPeriods[s.pIdx + 1];
-        const adj =
-          sameDay === 1 &&
-          ((prevP && assignments[`${req.courseId}__${s.day}__${prevP.id}`]?.reqId === req.id) ||
-            (nextP && assignments[`${req.courseId}__${s.day}__${nextP.id}`]?.reqId === req.id))
-            ? -45
-            : 0;
-        const score = (sameDay >= 2 ? 500 : sameDay * 60) + adj + s.pIdx;
-        if (score < bestScore) {
-          bestScore = score;
-          best = s;
+      const orientations = block.reqA.id === block.reqB.id ? [false] : [false, true];
+      for (const w of windows) {
+        if (placedWindow[`${block.courseId}__${w.day}__${w.t}`]) continue;
+        for (const sw of orientations) {
+          const r1 = sw ? block.reqB : block.reqA;
+          const r2 = sw ? block.reqA : block.reqB;
+          if (getClashesAt(r1, w.day, w.pA, block.courseId).length > 0) continue;
+          if (getClashesAt(r2, w.day, w.pB, block.courseId).length > 0) continue;
+          const sc = windowPrefScore(block, w);
+          if (sc < bestScore) {
+            bestScore = sc;
+            best = { w, sw };
+          }
         }
       }
       if (best) {
-        addAssign(makeAssign(req, best.day, best.periodId));
+        putWindowBlock(best.w, block, best.sw);
         return true;
       }
       return false;
     };
 
-    const unplaced = [];
-    for (const u of units) {
-      if (!placeDirect(u)) unplaced.push(u);
+    const queue = [];
+    for (const b of unplaced) {
+      if (!tryDirectWindow(b)) queue.push(b);
     }
 
-    // 3. Resolución exacta por cadena de reubicación (ejection chain con búsqueda tabú determinista)
-    let seed = 42;
+    // 2. Resolución exacta sobre tramos de 90 min con búsqueda tabú determinista
+    let seed = 77;
     const rand = (n) => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed % n;
     };
-
     let iter = 0;
     const tabu = new Map();
-    while (unplaced.length > 0 && iter < 25000) {
-      iter++;
-      const req = unplaced.shift();
-      if (placeDirect(req)) continue;
 
+    while (queue.length > 0 && iter < 30000) {
+      iter++;
+      const block = queue.shift();
+      if (tryDirectWindow(block)) continue;
+
+      const orientations = block.reqA.id === block.reqB.id ? [false] : [false, true];
       let bestPick = null;
       let bestCost = Infinity;
-      for (const s of slots) {
-        const k = `${req.courseId}__${s.day}__${s.periodId}`;
-        const occ = assignments[k];
-        if (occ && reqById.get(occ.reqId)?.fixedDayIndex != null) continue;
-        const c1 = getClashes(req.teacherId, s.day, s.periodId, req.courseId);
-        const c2 = req.coTeacherId ? getClashes(req.coTeacherId, s.day, s.periodId, req.courseId) : [];
-        const clashes = c2.length ? [...c1, ...c2] : c1;
-        if (clashes.some((a) => reqById.get(a.reqId)?.fixedDayIndex != null)) continue;
 
-        const evictedCount = (occ ? 1 : 0) + clashes.length;
-        const tabuUntil = tabu.get(`${req.id}__${s.day}__${s.periodId}`) || 0;
-        const cost = evictedCount * 10 + (tabuUntil > iter ? 100 : 0) + rand(5);
-        if (cost < bestCost) {
-          bestCost = cost;
-          bestPick = { s, occ, clashes };
+      for (const w of windows) {
+        const wk = `${block.courseId}__${w.day}__${w.t}`;
+        const occ = placedWindow[wk];
+        if (occ && occ.block.fixedDay !== null) continue;
+
+        for (const sw of orientations) {
+          const r1 = sw ? block.reqB : block.reqA;
+          const r2 = sw ? block.reqA : block.reqB;
+          const cl1 = getClashesAt(r1, w.day, w.pA, block.courseId);
+          const cl2 = getClashesAt(r2, w.day, w.pB, block.courseId);
+
+          const clashingWindows = new Map();
+          let touchesFixed = false;
+          for (const a of [...cl1, ...cl2]) {
+            const otherWk = `${a.courseId}__${w.day}__${w.t}`;
+            const otherOcc = placedWindow[otherWk];
+            if (!otherOcc || otherOcc.block.fixedDay !== null) {
+              touchesFixed = true;
+              break;
+            }
+            clashingWindows.set(otherWk, otherOcc);
+          }
+          if (touchesFixed) continue;
+
+          const evictCount = (occ ? 1 : 0) + clashingWindows.size;
+          const bKey = `${block.courseId}:${block.reqA.shortCode}+${block.reqB.shortCode}`;
+          const tabuUntil = tabu.get(`${bKey}__${w.day}__${w.t}`) || 0;
+          const pref = windowPrefScore(block, w) / 40;
+          const cost = evictCount * 14 + pref + (tabuUntil > iter ? 120 : 0) + rand(5);
+          if (cost < bestCost) {
+            bestCost = cost;
+            bestPick = { w, sw, occ, clashingWindows };
+          }
         }
       }
       if (!bestPick) continue;
 
-      const { s, occ, clashes } = bestPick;
-      const k = `${req.courseId}__${s.day}__${s.periodId}`;
+      const { w, sw, occ, clashingWindows } = bestPick;
       if (occ) {
-        removeAssign(k);
-        tabu.set(`${occ.reqId}__${s.day}__${s.periodId}`, iter + 15);
-        unplaced.push(reqById.get(occ.reqId));
+        const eb = clearWindowBlock(block.courseId, w);
+        const eKey = `${eb.courseId}:${eb.reqA.shortCode}+${eb.reqB.shortCode}`;
+        tabu.set(`${eKey}__${w.day}__${w.t}`, iter + 16);
+        queue.push(eb);
       }
-      for (const cl of clashes) {
-        const ck = `${cl.courseId}__${cl.dayIndex}__${cl.periodId}`;
-        if (assignments[ck]) {
-          removeAssign(ck);
-          tabu.set(`${cl.reqId}__${cl.dayIndex}__${cl.periodId}`, iter + 15);
-          unplaced.push(reqById.get(cl.reqId));
+      for (const [, otherOcc] of clashingWindows) {
+        const eb = clearWindowBlock(otherOcc.block.courseId, otherOcc.w);
+        if (eb) {
+          const eKey = `${eb.courseId}:${eb.reqA.shortCode}+${eb.reqB.shortCode}`;
+          tabu.set(`${eKey}__${w.day}__${w.t}`, iter + 16);
+          queue.push(eb);
         }
       }
-      addAssign(makeAssign(req, s.day, s.periodId));
+      putWindowBlock(w, block, sw);
     }
 
-    // 4. Pulido pedagógico intra-curso: evitar >2 bloques diarios del mismo ramo y agrupar pares contiguos
-    const courseCost = (courseId) => {
-      let pen = 0;
-      for (let day = 0; day < 5; day++) {
-        const counts = {};
-        for (let pi = 0; pi < classPeriods.length; pi++) {
-          const a = assignments[`${courseId}__${day}__${classPeriods[pi].id}`];
-          if (!a) continue;
-          counts[a.reqId] = (counts[a.reqId] || 0) + 1;
-          const prev = pi > 0 ? assignments[`${courseId}__${day}__${classPeriods[pi - 1].id}`] : null;
-          if (prev && prev.reqId === a.reqId) pen -= 15;
-        }
-        for (const rid in counts) {
-          const r = reqById.get(rid);
-          if ((r.fixedDayIndex === undefined || r.fixedDayIndex === null) && counts[rid] > 2) {
-            pen += (counts[rid] - 2) * 200;
-          }
-        }
+    // 3. Pulido pedagógico intra-curso permutando tramos completos de 90 min (mañana troncal, tarde talleres/pares 1h+1h)
+    const totalCourseWindowScore = (courseId) => {
+      let total = 0;
+      for (const w of windows) {
+        const occ = placedWindow[`${courseId}__${w.day}__${w.t}`];
+        if (occ && occ.block.fixedDay === null) total += windowPrefScore(occ.block, w);
       }
-      return pen;
+      return total;
     };
 
     for (const c of courses) {
-      for (let pass = 0; pass < 3; pass++) {
-        for (let i = 0; i < slots.length; i++) {
-          for (let j = i + 1; j < slots.length; j++) {
-            const s1 = slots[i];
-            const s2 = slots[j];
-            const k1 = `${c.id}__${s1.day}__${s1.periodId}`;
-            const k2 = `${c.id}__${s2.day}__${s2.periodId}`;
-            const a1 = assignments[k1];
-            const a2 = assignments[k2];
-            if (!a1 || !a2 || a1.reqId === a2.reqId) continue;
-            if (reqById.get(a1.reqId)?.fixedDayIndex != null || reqById.get(a2.reqId)?.fixedDayIndex != null) continue;
-            if (getClashes(a1.teacherId, s2.day, s2.periodId, c.id).length > 0) continue;
-            if (a1.coTeacherId && getClashes(a1.coTeacherId, s2.day, s2.periodId, c.id).length > 0) continue;
-            if (getClashes(a2.teacherId, s1.day, s1.periodId, c.id).length > 0) continue;
-            if (a2.coTeacherId && getClashes(a2.coTeacherId, s1.day, s1.periodId, c.id).length > 0) continue;
+      for (let pass = 0; pass < 4; pass++) {
+        for (let i = 0; i < windows.length; i++) {
+          for (let j = i + 1; j < windows.length; j++) {
+            const w1 = windows[i];
+            const w2 = windows[j];
+            const o1 = placedWindow[`${c.id}__${w1.day}__${w1.t}`];
+            const o2 = placedWindow[`${c.id}__${w2.day}__${w2.t}`];
+            if (!o1 || !o2 || o1.block.fixedDay !== null || o2.block.fixedDay !== null) continue;
 
-            const before = courseCost(c.id);
-            removeAssign(k1);
-            removeAssign(k2);
-            addAssign({ ...a1, dayIndex: s2.day, periodId: s2.periodId });
-            addAssign({ ...a2, dayIndex: s1.day, periodId: s1.periodId });
-            if (courseCost(c.id) >= before) {
-              removeAssign(k1);
-              removeAssign(k2);
-              addAssign(a1);
-              addAssign(a2);
+            const b1 = o1.block;
+            const b2 = o2.block;
+            const sw1Opts = b1.reqA.id === b1.reqB.id ? [false] : [false, true];
+            const sw2Opts = b2.reqA.id === b2.reqB.id ? [false] : [false, true];
+
+            const before = totalCourseWindowScore(c.id);
+            const origSw1 = o1.swapped;
+            const origSw2 = o2.swapped;
+            clearWindowBlock(c.id, w1);
+            clearWindowBlock(c.id, w2);
+
+            let improved = false;
+            for (const sw1 of sw1Opts) {
+              if (improved) break;
+              const r1A = sw1 ? b1.reqB : b1.reqA;
+              const r1B = sw1 ? b1.reqA : b1.reqB;
+              if (getClashesAt(r1A, w2.day, w2.pA, c.id).length > 0) continue;
+              if (getClashesAt(r1B, w2.day, w2.pB, c.id).length > 0) continue;
+              for (const sw2 of sw2Opts) {
+                const r2A = sw2 ? b2.reqB : b2.reqA;
+                const r2B = sw2 ? b2.reqA : b2.reqB;
+                if (getClashesAt(r2A, w1.day, w1.pA, c.id).length > 0) continue;
+                if (getClashesAt(r2B, w1.day, w1.pB, c.id).length > 0) continue;
+
+                putWindowBlock(w2, b1, sw1);
+                putWindowBlock(w1, b2, sw2);
+                if (totalCourseWindowScore(c.id) < before) {
+                  improved = true;
+                  break;
+                }
+                clearWindowBlock(c.id, w2);
+                clearWindowBlock(c.id, w1);
+              }
+            }
+            if (!improved) {
+              putWindowBlock(w1, b1, origSw1);
+              putWindowBlock(w2, b2, origSw2);
             }
           }
         }
