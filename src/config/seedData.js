@@ -102,7 +102,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       contractChrono: 44,
       pieInfo: 'PIE',
       sepDetail:
-        'Matemática 5º a 8º (24h), Cs. Naturales 5º, 6º y 8º (9h) + 7º (4h), Orientación 6º (1h).',
+        'Matemática 5º a 8º (24h), Cs. Naturales 5º a 8º (16h), Orientación 6º (1h). Se ubican 34h en horario (7h pendientes para directiva por talleres simultáneos).',
       nonTeachingDetail: stdNonTeaching,
       color: '#0284c7'
     },
@@ -117,7 +117,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       contractChrono: 44,
       pieInfo: 'PIE',
       sepDetail:
-        'Lenguaje 5º a 8º (24h), Historia 5º a 7º (9h) + 8º (4h), Orientación 7º (1h).',
+        'Lenguaje 5º a 8º (24h), Historia 5º a 8º (16h), Orientación 7º (1h). Se ubican 34h en horario (7h pendientes para directiva por talleres simultáneos).',
       nonTeachingDetail: stdNonTeaching,
       color: '#dc2626'
     },
@@ -211,13 +211,13 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       initials: 'T',
       name: 'EQUIPO TALLERES SEP (1º y 2º CICLO)',
       specialty: 'TALLER ELECTIVO (MARTES) Y ROTATIVO (JUEVES)',
-      maxHours: 36,
+      maxHours: 32,
       otherLectivasHours: 0,
       sepHours: 0,
-      contractChrono: 36,
+      contractChrono: 32,
       pieInfo: 'Simultáneo por Ciclo',
       isMultiCourseWorkshop: true,
-      sepDetail: 'Taller Electivo Martes (1º a 4º: 2h, 5º a 8º: 4h) y Taller Rotativo Jueves (1º a 8º: 2h).',
+      sepDetail: 'Taller Electivo Martes y Taller Rotativo Jueves (1º a 4º: 11:55-13:25 [2h]; 5º a 8º: 14:10-15:40 [2h]).',
       nonTeachingDetail: '',
       color: '#64748b'
     }
@@ -299,37 +299,37 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ff', hoursPerWeek: 6 },
       { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 4 },
       { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_mp', hoursPerWeek: 6 },
-      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ff', hoursPerWeek: 3 },
-      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_mp', hoursPerWeek: 3 },
+      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ff', hoursPerWeek: 4 },
+      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_mp', hoursPerWeek: 4 },
       { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
       { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_tc', hoursPerWeek: 2 },
       { shortCode: 'MUS', subject: 'MÚSICA', teacherId: 't_vm', hoursPerWeek: 2 },
       { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 2 },
       { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
       { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_ro', hoursPerWeek: 1 },
-      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 4, fixedDayIndex: 1, preferredPeriodIds: ['p1', 'p2', 'p3', 'p4'] },
-      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p5', 'p6'] }
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p7', 'p8'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p7', 'p8'] }
     ],
     c6: [
       { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ff', hoursPerWeek: 6 },
       { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 4 },
       { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_mp', hoursPerWeek: 6 },
-      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ff', hoursPerWeek: 3 },
-      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_mp', hoursPerWeek: 3 },
+      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ff', hoursPerWeek: 4 },
+      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_mp', hoursPerWeek: 4 },
       { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
       { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_tc', hoursPerWeek: 2 },
       { shortCode: 'MUS', subject: 'MÚSICA', teacherId: 't_vm', hoursPerWeek: 2 },
       { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 2 },
       { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
       { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_mp', hoursPerWeek: 1 },
-      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 4, fixedDayIndex: 1, preferredPeriodIds: ['p1', 'p2', 'p3', 'p4'] },
-      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p5', 'p6'] }
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p7', 'p8'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p7', 'p8'] }
     ],
     c7: [
       { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ff', hoursPerWeek: 6 },
       { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 4 },
       { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_mp', hoursPerWeek: 6 },
-      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ff', hoursPerWeek: 3 },
+      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ff', hoursPerWeek: 4 },
       { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_mp', hoursPerWeek: 4 },
       { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
       { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_tc', hoursPerWeek: 2 },
@@ -337,7 +337,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 2 },
       { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
       { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_ff', hoursPerWeek: 1 },
-      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 4, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6', 'p7', 'p8'] },
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p7', 'p8'] },
       { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p7', 'p8'] }
     ],
     c8: [
@@ -345,14 +345,14 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 4 },
       { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_mp', hoursPerWeek: 6 },
       { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ff', hoursPerWeek: 4 },
-      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_mp', hoursPerWeek: 3 },
+      { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_mp', hoursPerWeek: 4 },
       { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
       { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_tc', hoursPerWeek: 2 },
       { shortCode: 'MUS', subject: 'MÚSICA', teacherId: 't_vm', hoursPerWeek: 1 },
       { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', hoursPerWeek: 2 },
       { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
       { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_tc', hoursPerWeek: 1 },
-      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 4, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6', 'p7', 'p8'] },
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p7', 'p8'] },
       { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p7', 'p8'] }
     ]
   };
@@ -401,7 +401,55 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       }
     }
 
-    // Descomponer cada curso en 19 bloques de 90 min (ramos pares en [R, R] y horas impares agrupadas en [R1, R2], ej. HIST+TEC y CN+ORI)
+    // Calcular tope físico real por docente según talleres simultáneos de sus cursos (ej. 5º-8º tienen 4 bloques simultáneos de taller -> máx. 34h)
+    const schedHoursByReqId = new Map();
+    requirements.forEach((r) => schedHoursByReqId.set(r.id, Number(r.hoursPerWeek || 0)));
+
+    const fixedSlotByCourse = new Set();
+    requirements
+      .filter((r) => r.fixedDayIndex !== undefined && r.fixedDayIndex !== null && Array.isArray(r.preferredPeriodIds))
+      .forEach((r) => {
+        r.preferredPeriodIds.forEach((pid) => fixedSlotByCourse.add(`${r.courseId}__${Number(r.fixedDayIndex)}__${pid}`));
+      });
+
+    const coursesOfTeacher = {};
+    const plannedOfTeacher = {};
+    requirements.forEach((r) => {
+      [r.teacherId, r.coTeacherId].filter(Boolean).forEach((tid) => {
+        if (teacherById.get(tid)?.isMultiCourseWorkshop) return;
+        if (!coursesOfTeacher[tid]) coursesOfTeacher[tid] = new Set();
+        coursesOfTeacher[tid].add(r.courseId);
+        plannedOfTeacher[tid] = (plannedOfTeacher[tid] || 0) + Number(r.hoursPerWeek || 0);
+      });
+    });
+
+    const maxReachableByTeacher = {};
+    Object.keys(coursesOfTeacher).forEach((tid) => {
+      const tCourses = Array.from(coursesOfTeacher[tid]);
+      let reachable = 0;
+      for (const w of windows) {
+        if (tCourses.some((cid) => !fixedSlotByCourse.has(`${cid}__${w.day}__${w.pA}`))) reachable++;
+        if (tCourses.some((cid) => !fixedSlotByCourse.has(`${cid}__${w.day}__${w.pB}`))) reachable++;
+      }
+      maxReachableByTeacher[tid] = Math.min(38, reachable);
+    });
+
+    // Si Manuel (t_mp) y Fabián (t_ff) superan los 34 bloques físicos de 2º ciclo (41h -> sobran 7h c/u),
+    // ubicar sus 34h máximas posibles dejando pendientes en blanco 7h de Historia y 7h de Ciencias repartidas en tramos limpios de 90 min
+    if ((plannedOfTeacher.t_ff || 0) > (maxReachableByTeacher.t_ff || 38)) {
+      const ffCut = { req_c5_HIST: 2, req_c6_HIST: 2, req_c7_HIST: 2, req_c8_HIST: 1 };
+      Object.keys(ffCut).forEach((rid) => {
+        if (schedHoursByReqId.has(rid)) schedHoursByReqId.set(rid, Math.max(0, schedHoursByReqId.get(rid) - ffCut[rid]));
+      });
+    }
+    if ((plannedOfTeacher.t_mp || 0) > (maxReachableByTeacher.t_mp || 38)) {
+      const mpCut = { req_c5_CN: 2, req_c6_CN: 2, req_c7_CN: 1, req_c8_CN: 2 };
+      Object.keys(mpCut).forEach((rid) => {
+        if (schedHoursByReqId.has(rid)) schedHoursByReqId.set(rid, Math.max(0, schedHoursByReqId.get(rid) - mpCut[rid]));
+      });
+    }
+
+    // Descomponer cada curso en bloques de 90 min (ramos pares en [R, R] y horas impares agrupadas en [R1, R2], ej. HIST+TEC, CN+ORI, TEC+ORI)
     const courseBlocks = {};
     for (const c of courses) {
       const creqs = requirements.filter((r) => r.courseId === c.id);
@@ -409,8 +457,10 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       const singles = [];
 
       for (const r of creqs) {
-        const pairs = Math.floor(r.hoursPerWeek / 2);
-        const rem = r.hoursPerWeek % 2;
+        const effHours = schedHoursByReqId.get(r.id) ?? r.hoursPerWeek;
+        if (effHours <= 0) continue;
+        const pairs = Math.floor(effHours / 2);
+        const rem = effHours % 2;
         if (r.fixedDayIndex !== undefined && r.fixedDayIndex !== null) {
           const pref = Array.isArray(r.preferredPeriodIds) ? r.preferredPeriodIds : [];
           for (let i = 0; i < pairs; i++) {
@@ -545,8 +595,9 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
 
     const plannedLoadByTeacher = {};
     requirements.forEach((r) => {
+      const eff = schedHoursByReqId.get(r.id) ?? Number(r.hoursPerWeek || 0);
       [r.teacherId, r.coTeacherId].filter(Boolean).forEach((tid) => {
-        plannedLoadByTeacher[tid] = (plannedLoadByTeacher[tid] || 0) + Number(r.hoursPerWeek || 0);
+        plannedLoadByTeacher[tid] = (plannedLoadByTeacher[tid] || 0) + eff;
       });
     });
 
@@ -587,11 +638,23 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       }
 
       if (codes[0] === 'LENG' || codes[0] === 'MAT') {
-        score += isFirstCycle ? (w.t <= 1 ? w.t * 5 : 90 + w.t * 20) : w.t <= 2 ? w.t * 8 : 50;
+        score += isFirstCycle ? (w.t <= 1 ? w.t * 5 : 90 + w.t * 20) : w.t <= 1 ? w.t * 5 : w.t === 2 ? 20 : 55;
       } else if (block.isSplitSingle) {
-        score += w.t >= 2 ? 0 : 220;
-      } else if (['ART', 'MUS', 'REL'].includes(codes[0])) {
-        score += isFirstCycle ? (w.t >= 2 ? 0 : w.t === 1 ? 15 : 45) : w.t >= 1 ? 0 : 25;
+        score += isFirstCycle ? (w.t >= 2 ? 0 : 220) : w.t >= 1 ? 0 : 40;
+      } else if (['ART', 'MUS', 'REL', 'EF'].includes(codes[0])) {
+        score += isFirstCycle
+          ? codes[0] === 'EF'
+            ? w.t * 5
+            : w.t >= 2
+            ? 0
+            : w.t === 1
+            ? 15
+            : 45
+          : w.t <= 2
+          ? w.t * 4
+          : 25;
+      } else {
+        score += w.t <= 2 ? w.t * 4 : 30;
       }
       return score;
     };
@@ -699,12 +762,17 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       putWindowBlock(w, block, sw);
     }
 
-    // 3. Pulido pedagógico intra-curso permutando tramos completos de 90 min (mañana troncal, tarde talleres/pares 1h+1h)
+    // 3. Pulido pedagógico intra-curso permutando tramos completos de 90 min (mañana sin huecos, tramos libres en la tarde para directiva)
+    const emptyWindowPenalty = (w) => (w.t === 0 ? 180 : w.t === 1 ? 140 : w.t === 2 ? 45 : 0);
     const totalCourseWindowScore = (courseId) => {
       let total = 0;
       for (const w of windows) {
         const occ = placedWindow[`${courseId}__${w.day}__${w.t}`];
-        if (occ && occ.block.fixedDay === null) total += windowPrefScore(occ.block, w);
+        if (occ) {
+          if (occ.block.fixedDay === null) total += windowPrefScore(occ.block, w);
+        } else {
+          total += emptyWindowPenalty(w);
+        }
       }
       return total;
     };
@@ -717,45 +785,70 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
             const w2 = windows[j];
             const o1 = placedWindow[`${c.id}__${w1.day}__${w1.t}`];
             const o2 = placedWindow[`${c.id}__${w2.day}__${w2.t}`];
-            if (!o1 || !o2 || o1.block.fixedDay !== null || o2.block.fixedDay !== null) continue;
-
-            const b1 = o1.block;
-            const b2 = o2.block;
-            const sw1Opts = b1.reqA.id === b1.reqB.id ? [false] : [false, true];
-            const sw2Opts = b2.reqA.id === b2.reqB.id ? [false] : [false, true];
+            if (!o1 && !o2) continue;
+            if ((o1 && o1.block.fixedDay !== null) || (o2 && o2.block.fixedDay !== null)) continue;
 
             const before = totalCourseWindowScore(c.id);
-            const origSw1 = o1.swapped;
-            const origSw2 = o2.swapped;
-            clearWindowBlock(c.id, w1);
-            clearWindowBlock(c.id, w2);
+            if (o1 && o2) {
+              const b1 = o1.block;
+              const b2 = o2.block;
+              const sw1Opts = b1.reqA.id === b1.reqB.id ? [false] : [false, true];
+              const sw2Opts = b2.reqA.id === b2.reqB.id ? [false] : [false, true];
+              const origSw1 = o1.swapped;
+              const origSw2 = o2.swapped;
+              clearWindowBlock(c.id, w1);
+              clearWindowBlock(c.id, w2);
 
-            let improved = false;
-            for (const sw1 of sw1Opts) {
-              if (improved) break;
-              const r1A = sw1 ? b1.reqB : b1.reqA;
-              const r1B = sw1 ? b1.reqA : b1.reqB;
-              if (getClashesAt(r1A, w2.day, w2.pA, c.id).length > 0) continue;
-              if (getClashesAt(r1B, w2.day, w2.pB, c.id).length > 0) continue;
-              for (const sw2 of sw2Opts) {
-                const r2A = sw2 ? b2.reqB : b2.reqA;
-                const r2B = sw2 ? b2.reqA : b2.reqB;
-                if (getClashesAt(r2A, w1.day, w1.pA, c.id).length > 0) continue;
-                if (getClashesAt(r2B, w1.day, w1.pB, c.id).length > 0) continue;
+              let improved = false;
+              for (const sw1 of sw1Opts) {
+                if (improved) break;
+                const r1A = sw1 ? b1.reqB : b1.reqA;
+                const r1B = sw1 ? b1.reqA : b1.reqB;
+                if (getClashesAt(r1A, w2.day, w2.pA, c.id).length > 0) continue;
+                if (getClashesAt(r1B, w2.day, w2.pB, c.id).length > 0) continue;
+                for (const sw2 of sw2Opts) {
+                  const r2A = sw2 ? b2.reqB : b2.reqA;
+                  const r2B = sw2 ? b2.reqA : b2.reqB;
+                  if (getClashesAt(r2A, w1.day, w1.pA, c.id).length > 0) continue;
+                  if (getClashesAt(r2B, w1.day, w1.pB, c.id).length > 0) continue;
 
-                putWindowBlock(w2, b1, sw1);
-                putWindowBlock(w1, b2, sw2);
+                  putWindowBlock(w2, b1, sw1);
+                  putWindowBlock(w1, b2, sw2);
+                  if (totalCourseWindowScore(c.id) < before) {
+                    improved = true;
+                    break;
+                  }
+                  clearWindowBlock(c.id, w2);
+                  clearWindowBlock(c.id, w1);
+                }
+              }
+              if (!improved) {
+                putWindowBlock(w1, b1, origSw1);
+                putWindowBlock(w2, b2, origSw2);
+              }
+            } else {
+              // Mover un bloque hacia un tramo vacío si mejora el orden (ej. cubrir mañana y dejar libre la tarde para directiva)
+              const srcW = o1 ? w1 : w2;
+              const dstW = o1 ? w2 : w1;
+              const srcOcc = o1 || o2;
+              const b = srcOcc.block;
+              const origSw = srcOcc.swapped;
+              const swOpts = b.reqA.id === b.reqB.id ? [false] : [false, true];
+              clearWindowBlock(c.id, srcW);
+              let moved = false;
+              for (const sw of swOpts) {
+                const rA = sw ? b.reqB : b.reqA;
+                const rB = sw ? b.reqA : b.reqB;
+                if (getClashesAt(rA, dstW.day, dstW.pA, c.id).length > 0) continue;
+                if (getClashesAt(rB, dstW.day, dstW.pB, c.id).length > 0) continue;
+                putWindowBlock(dstW, b, sw);
                 if (totalCourseWindowScore(c.id) < before) {
-                  improved = true;
+                  moved = true;
                   break;
                 }
-                clearWindowBlock(c.id, w2);
-                clearWindowBlock(c.id, w1);
+                clearWindowBlock(c.id, dstW);
               }
-            }
-            if (!improved) {
-              putWindowBlock(w1, b1, origSw1);
-              putWindowBlock(w2, b2, origSw2);
+              if (!moved) putWindowBlock(srcW, b, origSw);
             }
           }
         }

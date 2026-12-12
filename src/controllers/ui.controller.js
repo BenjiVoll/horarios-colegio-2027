@@ -235,32 +235,7 @@ function renderSchedulerTab() {
       cargaBannerEl.querySelector('#btnBannerLoad2027Auto')?.addEventListener('click', () => {
         if (typeof applyOfficial2027Preset === 'function') applyOfficial2027Preset(true);
       });
-    } else if (overloads.hasWarnings) {
-      const tWarn = overloads.teacherOverloads
-        .map((x) => `<strong>${escapeHtml(x.teacher.name)}</strong> (${x.planned}h planificadas vs máx. ${x.maxWeeklySlots} bloques)`)
-        .join(', ');
-      const cWarn = overloads.courseOverloads
-        .map((x) => `<strong>${escapeHtml(x.course.short || x.course.name)}</strong> (${x.planned}h)`)
-        .join(', ');
-      const parts = [];
-      if (tWarn) parts.push(`Docentes sobre 38 bloques: ${tWarn}`);
-      if (cWarn) parts.push(`Cursos sobre 38 bloques: ${cWarn}`);
-      cargaBannerEl.innerHTML = `
-        <div class="carga-banner-flex warn">
-          <div>
-            ℹ️ <strong>Sobrecarga detectada (${currentSchoolYear}):</strong> ${parts.join(' · ')}. Haz clic al lado para ajustar automáticamente cursos y docentes a <strong>38 / 38 bloques</strong> sin topones.
-          </div>
-          <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-xs" id="btnBannerSquare38">⚡ Cuadrar todo 38/38 (1º a 8º)</button>
-          </div>
-        </div>
-      `;
-      cargaBannerEl.classList.remove('hidden');
-      cargaBannerEl.querySelector('#btnBannerSquare38')?.addEventListener('click', () => {
-        if (typeof applyOfficial2027Preset === 'function') applyOfficial2027Preset(true);
-      });
     } else {
-      // Detectar si existen clases regulares (no taller de 4h) partidas a través de un recreo (p2+p3, p4+p5 o p6+p7)
       let hasCrossBreakSplit = false;
       const breakBoundaries = [
         ['p2', 'p3'],
@@ -272,7 +247,7 @@ function renderSchedulerTab() {
           for (const [bA, bB] of breakBoundaries) {
             const a1 = state.assignments[slotKey(c.id, dIdx, bA)];
             const a2 = state.assignments[slotKey(c.id, dIdx, bB)];
-            if (a1 && a2 && a1.reqId === a2.reqId && a1.shortCode !== 'TE') {
+            if (a1 && a2 && a1.reqId === a2.reqId) {
               hasCrossBreakSplit = true;
               break;
             }
@@ -280,14 +255,32 @@ function renderSchedulerTab() {
         }
       }
 
-      if (is2027 && hasCrossBreakSplit) {
+      const hasOutdatedWorkshops =
+        is2027 &&
+        (['c1', 'c2', 'c3', 'c4'].some(
+          (cid) =>
+            state.assignments[slotKey(cid, 1, 'p5')]?.shortCode !== 'TE' ||
+            state.assignments[slotKey(cid, 1, 'p6')]?.shortCode !== 'TE' ||
+            state.assignments[slotKey(cid, 3, 'p5')]?.shortCode !== 'TR' ||
+            state.assignments[slotKey(cid, 3, 'p6')]?.shortCode !== 'TR'
+        ) ||
+          ['c5', 'c6', 'c7', 'c8'].some(
+            (cid) =>
+              state.assignments[slotKey(cid, 1, 'p7')]?.shortCode !== 'TE' ||
+              state.assignments[slotKey(cid, 1, 'p8')]?.shortCode !== 'TE' ||
+              state.assignments[slotKey(cid, 3, 'p7')]?.shortCode !== 'TR' ||
+              state.assignments[slotKey(cid, 3, 'p8')]?.shortCode !== 'TR' ||
+              state.requirements.find((r) => r.courseId === cid && r.shortCode === 'TE')?.hoursPerWeek !== 2
+          ));
+
+      if (is2027 && (hasOutdatedWorkshops || hasCrossBreakSplit || overloads.courseOverloads.length > 0)) {
         cargaBannerEl.innerHTML = `
           <div class="carga-banner-flex">
             <div>
-              <strong>📐 Orden en bloques de 90 min (sin cortar por recreo):</strong> Se detectaron asignaturas partidas entre recreos o en horas sueltas. Haz clic al lado para agrupar todo en tramos dobles de 90 min (Lenguaje y Matemática en la mañana).
+              <strong>📐 Talleres Oficiales y Bloques de 90 min (${currentSchoolYear}):</strong> Haz clic al lado para fijar Talleres en <strong>11:55–13:25 (1º–4º)</strong> y <strong>14:10–15:40 (5º–8º)</strong>, ordenar todo en bloques de 90 min (1º–4º en 38/38 + 34h de Fabián y Manuel) y dejar en blanco los bloques pendientes de directiva en 5º–8º.
             </div>
             <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-xs" id="btnBannerAlign90">✨ Ordenar en bloques de 90 min</button>
+              <button type="button" class="btn btn-primary btn-xs" id="btnBannerAlign90">✨ Aplicar Talleres y Orden 90 min</button>
             </div>
           </div>
         `;
@@ -295,6 +288,18 @@ function renderSchedulerTab() {
         cargaBannerEl.querySelector('#btnBannerAlign90')?.addEventListener('click', () => {
           if (typeof applyOfficial2027Preset === 'function') applyOfficial2027Preset(true);
         });
+      } else if (overloads.hasWarnings) {
+        const tWarn = overloads.teacherOverloads
+          .map((x) => `<strong>${escapeHtml(x.teacher.name)}</strong> (${x.planned}h en plan, 34h máx. ubicables fuera de talleres)`)
+          .join(', ');
+        cargaBannerEl.innerHTML = `
+          <div class="carga-banner-flex warn">
+            <div>
+              ℹ️ <strong>Pendiente para Directiva (5º a 8º Básico):</strong> ${tWarn}. Los bloques restantes en 5º a 8º quedan libres en blanco para asignar docente.
+            </div>
+          </div>
+        `;
+        cargaBannerEl.classList.remove('hidden');
       } else {
         cargaBannerEl.innerHTML = '';
         cargaBannerEl.classList.add('hidden');
@@ -3022,12 +3027,12 @@ function resetRequirementForm() {
 async function applyOfficial2027Preset(autoFillAfter = true) {
   if (typeof getInstitutionalBaseData !== 'function') return;
   const proceed = await askConfirmSwal({
-    title: 'Cuadrar y Cargar Horario Oficial 2027 (38/38)',
+    title: 'Cargar Horario Oficial 2027 (Bloques de 90 min)',
     html: autoFillAfter
-      ? 'Se actualizará el tablero con la <strong>Nómina, Jefaturas, Asistentes (A:) y Carga Horaria 2027 cuadrada a 38/38 bloques</strong> en todos los cursos (1º a 8º Básico) y máximo 38h por docente, con <strong>0 topones</strong>.'
-      : 'Se vaciará el tablero actual y se cargará la <strong>Nómina y Carga Oficial 2027 (38h por curso)</strong> con el calendario en blanco (0/38 bloques).',
+      ? 'Se fijarán los Talleres en <strong>11:55–13:25 (1º a 4º)</strong> y <strong>14:10–15:40 (5º a 8º)</strong>, dejando <strong>1º a 4º en 38/38 bloques</strong>, las <strong>34h máximas de Fabián y Manuel</strong> ubicadas en bloques dobles de 90 min con <strong>0 topones</strong>, y en blanco los bloques pendientes de directiva en 5º a 8º.'
+      : 'Se vaciará el tablero actual y se cargará la <strong>Nómina y Carga Oficial 2027</strong> con el calendario en blanco (0/38 bloques).',
     icon: 'question',
-    confirmText: '🚀 Sí, cuadrar 38/38',
+    confirmText: '🚀 Sí, aplicar horario oficial',
     cancelText: 'Cancelar'
   });
   if (!proceed) return;
