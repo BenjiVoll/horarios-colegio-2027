@@ -1513,6 +1513,289 @@ function autoScheduleAllCourses(notify = true) {
     totalPending += res.pending;
   });
 
+  // Fase 4: Reparación por cadena de reubicación sin topones para cuadrar 38/38 cuando existen bloqueos cruzados
+  if (totalPending > 0) {
+    const teacherById = new Map(state.teachers.map((t) => [t.id, t]));
+    const reqById = new Map(state.requirements.map((r) => [r.id, r]));
+    const maxLimit = getTeacherClassHoursLimit();
+    const validSlots = [];
+    for (const day of DAYS) {
+      for (let pi = 0; pi < classPeriods.length; pi++) {
+        const p = classPeriods[pi];
+        if (!isPeriodDisabledOnDay(p, day.index)) {
+          validSlots.push({ day: day.index, periodId: p.id, pIdx: pi });
+        }
+      }
+    }
+
+    const hasFixed = (r) => r && r.fixedDayIndex !== undefined && r.fixedDayIndex !== null && r.fixedDayIndex !== '';
+    const working = {};
+    for (const k in state.assignments) {
+      working[k] = { ...state.assignments[k] };
+    }
+
+    const busyMap = new Map();
+    const teacherHours = {};
+    const indexAssign = (a) => {
+      [a.teacherId, a.coTeacherId].filter(Boolean).forEach((tid) => {
+        teacherHours[tid] = (teacherHours[tid] || 0) + 1;
+        if (teacherById.get(tid)?.isMultiCourseWorkshop) return;
+        const bk = `${tid}__${a.dayIndex}__${a.periodId}`;
+        let arr = busyMap.get(bk);
+        if (!arr) {
+          arr = [];
+          busyMap.set(bk, arr);
+        }
+        arr.push(a);
+      });
+    };
+    const unindexAssign = (a) => {
+      [a.teacherId, a.coTeacherId].filter(Boolean).forEach((tid) => {
+        teacherHours[tid] = Math.max(0, (teacherHours[tid] || 0) - 1);
+        if (teacherById.get(tid)?.isMultiCourseWorkshop) return;
+        const bk = `${tid}__${a.dayIndex}__${a.periodId}`;
+        const arr = busyMap.get(bk);
+        if (arr) {
+          const idx = arr.indexOf(a);
+          if (idx >= 0) arr.splice(idx, 1);
+        }
+      });
+    };
+
+    for (const k in working) indexAssign(working[k]);
+
+    const addWork = (a) => {
+      const k = slotKey(a.courseId, a.dayIndex, a.periodId);
+      working[k] = a;
+      indexAssign(a);
+    };
+    const removeWork = (k) => {
+      const a = working[k];
+      if (!a) return;
+      delete working[k];
+      unindexAssign(a);
+    };
+    const getClashes = (tid, day, pid, ignoreCourse) => {
+      if (!tid || teacherById.get(tid)?.isMultiCourseWorkshop) return [];
+      const arr = busyMap.get(`${tid}__${day}__${pid}`);
+      if (!arr || arr.length === 0) return [];
+      return arr.filter((a) => a.courseId !== ignoreCourse);
+    };
+    const makeWorkAssign = (req, day, pid) => ({
+      courseId: req.courseId,
+      dayIndex: day,
+      periodId: pid,
+      reqId: req.id,
+      teacherId: req.teacherId,
+      coTeacherId: req.coTeacherId || null,
+      subject: req.subject,
+      shortCode: req.shortCode || req.subject.slice(0, 4).toUpperCase(),
+      room: (req.room || '').trim()
+    });
+    const exceedsTeacherCap = (tid) => {
+      if (!tid || teacherById.get(tid)?.isMultiCourseWorkshop) return false;
+      return (teacherHours[tid] || 0) >= maxLimit;
+    };
+
+    const reqCounts = {};
+    for (const k in working) reqCounts[working[k].reqId] = (reqCounts[working[k].reqId] || 0) + 1;
+
+    const unplaced = [];
+    state.requirements.forEach((r) => {
+      if (!r.teacherId || !teacherById.has(r.teacherId)) return;
+      const need = Math.max(0, Number(r.hoursPerWeek || 0) - (reqCounts[r.id] || 0));
+      for (let i = 0; i < need; i++) unplaced.push(r);
+    });
+
+    const placeDirect = (req) => {
+      if (exceedsTeacherCap(req.teacherId) || (req.coTeacherId && exceedsTeacherCap(req.coTeacherId))) return false;
+      const fixed = hasFixed(req);
+      const fixedDay = fixed ? Number(req.fixedDayIndex) : null;
+      let best = null;
+      let bestScore = Infinity;
+      for (const s of validSlots) {
+        if (fixed && s.day !== fixedDay) continue;
+        const k = slotKey(req.courseId, s.day, s.periodId);
+        if (working[k]) continue;
+        if (isTeacherUnavailable(req.teacherId, s.day, s.periodId)) continue;
+        if (req.coTeacherId && isTeacherUnavailable(req.coTeacherId, s.day, s.periodId)) continue;
+        if (getClashes(req.teacherId, s.day, s.periodId, req.courseId).length > 0) continue;
+        if (req.coTeacherId && getClashes(req.coTeacherId, s.day, s.periodId, req.courseId).length > 0) continue;
+
+        let sameDay = 0;
+        for (const cp of classPeriods) {
+          const ex = working[slotKey(req.courseId, s.day, cp.id)];
+          if (ex && ex.reqId === req.id) sameDay++;
+        }
+        const prevP = classPeriods[s.pIdx - 1];
+        const nextP = classPeriods[s.pIdx + 1];
+        const adj =
+          sameDay === 1 &&
+          ((prevP && working[slotKey(req.courseId, s.day, prevP.id)]?.reqId === req.id) ||
+            (nextP && working[slotKey(req.courseId, s.day, nextP.id)]?.reqId === req.id))
+            ? -45
+            : 0;
+        const score = (sameDay >= 2 ? 500 : sameDay * 60) + adj + s.pIdx;
+        if (score < bestScore) {
+          bestScore = score;
+          best = s;
+        }
+      }
+      if (best) {
+        addWork(makeWorkAssign(req, best.day, best.periodId));
+        return true;
+      }
+      return false;
+    };
+
+    let bestPlacedCount = Object.keys(working).length;
+    let bestSnapshot = { ...working };
+    let seed = 42;
+    const rand = (n) => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed % n;
+    };
+
+    let iter = 0;
+    const tabu = new Map();
+    while (unplaced.length > 0 && iter < 20000) {
+      iter++;
+      const req = unplaced.shift();
+      if (placeDirect(req)) {
+        const curCount = Object.keys(working).length;
+        if (curCount > bestPlacedCount) {
+          bestPlacedCount = curCount;
+          bestSnapshot = { ...working };
+        }
+        continue;
+      }
+      if (exceedsTeacherCap(req.teacherId) || (req.coTeacherId && exceedsTeacherCap(req.coTeacherId))) {
+        continue;
+      }
+      if (hasFixed(req)) continue;
+
+      let bestPick = null;
+      let bestCost = Infinity;
+      for (const s of validSlots) {
+        if (isTeacherUnavailable(req.teacherId, s.day, s.periodId)) continue;
+        if (req.coTeacherId && isTeacherUnavailable(req.coTeacherId, s.day, s.periodId)) continue;
+        const k = slotKey(req.courseId, s.day, s.periodId);
+        const occ = working[k];
+        if (occ && hasFixed(reqById.get(occ.reqId))) continue;
+        const c1 = getClashes(req.teacherId, s.day, s.periodId, req.courseId);
+        const c2 = req.coTeacherId ? getClashes(req.coTeacherId, s.day, s.periodId, req.courseId) : [];
+        const clashes = c2.length ? [...c1, ...c2] : c1;
+        if (clashes.some((a) => hasFixed(reqById.get(a.reqId)))) continue;
+
+        const evictedCount = (occ ? 1 : 0) + clashes.length;
+        const tabuUntil = tabu.get(`${req.id}__${s.day}__${s.periodId}`) || 0;
+        const cost = evictedCount * 10 + (tabuUntil > iter ? 100 : 0) + rand(5);
+        if (cost < bestCost) {
+          bestCost = cost;
+          bestPick = { s, occ, clashes };
+        }
+      }
+      if (!bestPick) continue;
+
+      const { s, occ, clashes } = bestPick;
+      const k = slotKey(req.courseId, s.day, s.periodId);
+      if (occ) {
+        removeWork(k);
+        tabu.set(`${occ.reqId}__${s.day}__${s.periodId}`, iter + 15);
+        unplaced.push(reqById.get(occ.reqId));
+      }
+      for (const cl of clashes) {
+        const ck = slotKey(cl.courseId, cl.dayIndex, cl.periodId);
+        if (working[ck]) {
+          removeWork(ck);
+          tabu.set(`${cl.reqId}__${cl.dayIndex}__${cl.periodId}`, iter + 15);
+          unplaced.push(reqById.get(cl.reqId));
+        }
+      }
+      addWork(makeWorkAssign(req, s.day, s.periodId));
+
+      const curCount = Object.keys(working).length;
+      if (curCount > bestPlacedCount) {
+        bestPlacedCount = curCount;
+        bestSnapshot = { ...working };
+      }
+    }
+
+    if (Object.keys(working).length < bestPlacedCount) {
+      for (const k in working) removeWork(k);
+      for (const k in bestSnapshot) addWork({ ...bestSnapshot[k] });
+    }
+
+    // Pulido pedagógico intra-curso
+    const courseCost = (courseId) => {
+      let pen = 0;
+      for (const day of DAYS) {
+        const counts = {};
+        for (let pi = 0; pi < classPeriods.length; pi++) {
+          const a = working[slotKey(courseId, day.index, classPeriods[pi].id)];
+          if (!a) continue;
+          counts[a.reqId] = (counts[a.reqId] || 0) + 1;
+          const prev = pi > 0 ? working[slotKey(courseId, day.index, classPeriods[pi - 1].id)] : null;
+          if (prev && prev.reqId === a.reqId) pen -= 15;
+        }
+        for (const rid in counts) {
+          if (!hasFixed(reqById.get(rid)) && counts[rid] > 2) pen += (counts[rid] - 2) * 200;
+        }
+      }
+      return pen;
+    };
+
+    for (const c of state.courses) {
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < validSlots.length; i++) {
+          for (let j = i + 1; j < validSlots.length; j++) {
+            const s1 = validSlots[i];
+            const s2 = validSlots[j];
+            const k1 = slotKey(c.id, s1.day, s1.periodId);
+            const k2 = slotKey(c.id, s2.day, s2.periodId);
+            const a1 = working[k1];
+            const a2 = working[k2];
+            if (!a1 || !a2 || a1.reqId === a2.reqId) continue;
+            if (hasFixed(reqById.get(a1.reqId)) || hasFixed(reqById.get(a2.reqId))) continue;
+            if (isTeacherUnavailable(a1.teacherId, s2.day, s2.periodId)) continue;
+            if (a1.coTeacherId && isTeacherUnavailable(a1.coTeacherId, s2.day, s2.periodId)) continue;
+            if (isTeacherUnavailable(a2.teacherId, s1.day, s1.periodId)) continue;
+            if (a2.coTeacherId && isTeacherUnavailable(a2.coTeacherId, s1.day, s1.periodId)) continue;
+            if (getClashes(a1.teacherId, s2.day, s2.periodId, c.id).length > 0) continue;
+            if (a1.coTeacherId && getClashes(a1.coTeacherId, s2.day, s2.periodId, c.id).length > 0) continue;
+            if (getClashes(a2.teacherId, s1.day, s1.periodId, c.id).length > 0) continue;
+            if (a2.coTeacherId && getClashes(a2.coTeacherId, s1.day, s1.periodId, c.id).length > 0) continue;
+
+            const before = courseCost(c.id);
+            removeWork(k1);
+            removeWork(k2);
+            addWork({ ...a1, dayIndex: s2.day, periodId: s2.periodId });
+            addWork({ ...a2, dayIndex: s1.day, periodId: s1.periodId });
+            if (courseCost(c.id) >= before) {
+              removeWork(k1);
+              removeWork(k2);
+              addWork(a1);
+              addWork(a2);
+            }
+          }
+        }
+      }
+    }
+
+    const prevCount = Object.keys(state.assignments).length;
+    const newCount = Object.keys(working).length;
+    if (newCount >= prevCount) {
+      state.assignments = working;
+      totalAdded += newCount - prevCount;
+      state.courses.forEach((c) => syncRequirementsFromAssignments(c.id));
+      saveState();
+      totalPending = state.requirements.reduce(
+        (acc, r) => acc + Math.max(0, Number(r.hoursPerWeek || 0) - getAssignedHoursForRequirement(r.id)),
+        0
+      );
+    }
+  }
+
   renderAll();
   if (notify) {
     if (totalPending === 0) {

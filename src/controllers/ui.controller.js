@@ -248,11 +248,17 @@ function renderSchedulerTab() {
       cargaBannerEl.innerHTML = `
         <div class="carga-banner-flex warn">
           <div>
-            ℹ️ <strong>Observación de Carga Horaria (${currentSchoolYear}):</strong> ${parts.join(' · ')}. El calendario asignará hasta completar los ${overloads.maxWeeklySlots} bloques semanales sin topones.
+            ℹ️ <strong>Sobrecarga detectada (${currentSchoolYear}):</strong> ${parts.join(' · ')}. Haz clic al lado para ajustar automáticamente cursos y docentes a <strong>38 / 38 bloques</strong> sin topones.
+          </div>
+          <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-xs" id="btnBannerSquare38">⚡ Cuadrar todo 38/38 (1º a 8º)</button>
           </div>
         </div>
       `;
       cargaBannerEl.classList.remove('hidden');
+      cargaBannerEl.querySelector('#btnBannerSquare38')?.addEventListener('click', () => {
+        if (typeof applyOfficial2027Preset === 'function') applyOfficial2027Preset(true);
+      });
     } else {
       cargaBannerEl.innerHTML = '';
       cargaBannerEl.classList.add('hidden');
@@ -2979,12 +2985,12 @@ function resetRequirementForm() {
 async function applyOfficial2027Preset(autoFillAfter = true) {
   if (typeof getInstitutionalBaseData !== 'function') return;
   const proceed = await askConfirmSwal({
-    title: 'Restaurar Carga Oficial 2027',
+    title: 'Cuadrar y Cargar Horario Oficial 2027 (38/38)',
     html: autoFillAfter
-      ? 'Se vaciará el tablero actual y se rellenará con la <strong>Nómina, Jefaturas, Asistentes (A:) y Carga Horaria Oficial 2027</strong> (incluyendo co-docencia en 3º y 4º Básico) sin topones.'
-      : 'Se vaciará el tablero actual y se cargará la <strong>Nómina y Carga Oficial 2027</strong> con el calendario en blanco (0/38 bloques).',
+      ? 'Se actualizará el tablero con la <strong>Nómina, Jefaturas, Asistentes (A:) y Carga Horaria 2027 cuadrada a 38/38 bloques</strong> en todos los cursos (1º a 8º Básico) y máximo 38h por docente, con <strong>0 topones</strong>.'
+      : 'Se vaciará el tablero actual y se cargará la <strong>Nómina y Carga Oficial 2027 (38h por curso)</strong> con el calendario en blanco (0/38 bloques).',
     icon: 'question',
-    confirmText: '🚀 Sí, cargar oficial 2027',
+    confirmText: '🚀 Sí, cuadrar 38/38',
     cancelText: 'Cancelar'
   });
   if (!proceed) return;
