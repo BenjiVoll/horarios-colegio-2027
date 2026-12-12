@@ -92,9 +92,9 @@ body {
 .year-selector-box {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.35rem;
   background: rgba(255, 255, 255, 0.12);
-  padding: 0.25rem 0.6rem;
+  padding: 0.22rem 0.5rem;
   border-radius: 7px;
   font-size: 0.8rem;
   font-weight: 600;
@@ -4087,12 +4087,16 @@ select.form-control:hover:not(:disabled) {
 
 /* Variante oscura translúcida para el selector de Año Escolar en el Topbar */
 .cc-rich-select-topbar {
+  display: inline-block;
   width: auto;
+  flex: 0 0 auto;
 }
 
 .cc-rich-select-topbar .cc-rs-trigger {
-  min-height: 31px;
-  padding: 0.2rem 0.55rem;
+  width: auto;
+  min-height: 29px;
+  padding: 0.18rem 0.48rem;
+  gap: 0.3rem;
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.14);
   border-color: rgba(255, 255, 255, 0.28);

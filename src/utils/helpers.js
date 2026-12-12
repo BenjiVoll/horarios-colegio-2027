@@ -488,7 +488,9 @@ function positionRichSelectPortal(triggerBtn, portal) {
   const vw = window.innerWidth || 1024;
   const vh = window.innerHeight || 768;
 
-  const desiredWidth = Math.min(Math.max(rect.width, 290), vw - 16);
+  const isCompactTopbar = Boolean(triggerBtn.closest('.cc-rich-select-topbar'));
+  const minPortalWidth = isCompactTopbar ? 130 : 290;
+  const desiredWidth = Math.min(Math.max(rect.width, minPortalWidth), vw - 16);
   let left = rect.left;
   if (left + desiredWidth > vw - 8) {
     left = Math.max(8, vw - desiredWidth - 8);
@@ -704,6 +706,10 @@ function enhanceRichSelect(selectEl) {
     selectEl.addEventListener('change', () => {
       updateRichSelectTrigger(selectEl);
     });
+  }
+
+  if (selectEl._ccRichWrapper) {
+    selectEl._ccRichWrapper.classList.toggle('hidden', selectEl.classList.contains('hidden'));
   }
 
   updateRichSelectTrigger(selectEl);
