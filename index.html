@@ -293,9 +293,9 @@
               class="btn btn-outline btn-sm"
               id="btnOpenFreeTeachersCourse"
               type="button"
-              title="Ver qué profesores están libres y disponibles en un día y bloque"
+              title="Gestionar licencias por X días y ver qué profesores están libres para reemplazar"
             >
-              🧑‍🏫 Reemplazos
+              🧑‍🏫 Reemplazos <span id="activeLeavesBadgeCourse" class="toolbar-mini-badge leave-badge hidden"></span>
             </button>
 
             <button
@@ -319,6 +319,7 @@
                 ⋯ Acciones ▾
               </button>
               <div class="dropdown-menu dropdown-menu-right hidden" id="courseActionsMenu" role="menu">
+                <div class="dropdown-section-label">Este curso</div>
                 <button class="dropdown-item" id="btnAutoFillCourse" type="button" role="menuitem">
                   <span>🪄</span>
                   <div>
@@ -333,7 +334,6 @@
                     <small>Revisar asignaturas, jefatura y asistente</small>
                   </div>
                 </button>
-                <div class="dropdown-divider"></div>
                 <button class="dropdown-item dropdown-item-danger" id="btnClearCourseSchedule" type="button" role="menuitem">
                   <span>🗑️</span>
                   <div>
@@ -342,6 +342,7 @@
                   </div>
                 </button>
                 <div class="dropdown-divider"></div>
+                <div class="dropdown-section-label">Todo el colegio (1º a 8º)</div>
                 <button class="dropdown-item" id="btnAutoFillAll" type="button" role="menuitem">
                   <span>🚀</span>
                   <div>
@@ -372,6 +373,9 @@
 
         <!-- Aviso pedagógico no bloqueante (3+ bloques seguidos de la misma asignatura) -->
         <div id="coursePedagogicalAlert" class="pedagogical-alert-banner hidden no-print"></div>
+
+        <!-- Barra rápida de asignaturas pendientes del curso (clic para pintar en 1 toque con vista de topones) -->
+        <div id="courseMissingSubjectsBar" class="course-missing-bar hidden no-print"></div>
 
         <!-- Selector rápido de día para móvil (<= 768px) -->
         <div class="mobile-day-bar no-print" id="courseMobileDayBar" role="tablist" aria-label="Seleccionar día">
@@ -433,8 +437,8 @@
               </select>
             </div>
 
-            <button class="btn btn-outline btn-sm" id="btnOpenFreeTeachersPanorama" type="button" title="Ver qué profesores están libres y disponibles en un día y bloque">
-              🧑‍🏫 Buscar Reemplazo
+            <button class="btn btn-outline btn-sm" id="btnOpenFreeTeachersPanorama" type="button" title="Gestionar licencias por X días y buscar reemplazos">
+              🧑‍🏫 Reemplazos <span id="activeLeavesBadgePanorama" class="toolbar-mini-badge leave-badge hidden"></span>
             </button>
           </div>
         </div>
@@ -457,8 +461,8 @@
               <button class="btn btn-outline btn-sm" id="btnShareTeacherWhatsApp" type="button" title="Copiar y compartir el horario de este profesor por WhatsApp">
                 💬 WhatsApp
               </button>
-              <button class="btn btn-outline btn-sm" id="btnOpenFreeTeachersFromView" type="button" title="Buscar qué profesores están libres en un día y bloque específico">
-                🧑‍🏫 Buscar Reemplazo
+              <button class="btn btn-outline btn-sm" id="btnOpenFreeTeachersFromView" type="button" title="Registrar licencia por X días o buscar reemplazos">
+                🧑‍🏫 Reemplazos <span id="activeLeavesBadgeTeacher" class="toolbar-mini-badge leave-badge hidden"></span>
               </button>
               <button class="btn btn-outline btn-sm" id="btnOpenTeacherFichaFromView" type="button" title="Abrir Ficha de Carga Horaria y Proporción 65/35">
                 📋 Ficha 65/35
@@ -468,6 +472,9 @@
               </button>
             </div>
           </div>
+
+          <!-- Banner de licencia activa si este docente tiene una licencia registrada -->
+          <div id="teacherActiveLeaveBanner" class="teacher-leave-banner hidden no-print"></div>
 
           <!-- Barra interactiva de Asignaturas y Cursos a cargo de este Profesor -->
           <div id="teacherCoursesSummaryBar" class="teacher-courses-bar no-print"></div>
@@ -923,10 +930,15 @@
         <div class="modal-quick-divider">O selecciona con 1 clic una asignatura configurada en el curso:</div>
         <div id="modalOptionsList" class="modal-options-list"></div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-danger-outline btn-sm hidden" id="btnModalClearCell" type="button">
-          🗑️ Quitar asignación actual
-        </button>
+      <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:0.45rem;">
+        <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+          <button class="btn btn-danger-outline btn-sm hidden" id="btnModalClearCell" type="button">
+            🗑️ Quitar asignación actual
+          </button>
+          <button class="btn btn-outline btn-sm hidden" id="btnModalGoToCourse" type="button">
+            🏫 Ir al curso
+          </button>
+        </div>
         <button class="btn btn-outline btn-sm" id="btnModalCancel" type="button">Cerrar</button>
       </div>
     </div>
@@ -950,6 +962,10 @@
           <select id="teacherSlotSubjectSelect" class="form-control"></select>
         </div>
         <div id="teacherSlotDualNotice" class="direct-dual-hint hidden"></div>
+        <label id="teacherSlotDoubleBlockRow" class="double-block-option hidden">
+          <input type="checkbox" id="teacherSlotDoubleBlock" />
+          <span id="teacherSlotDoubleBlockLabel">⚡ Asignar también en el bloque siguiente (90 min)</span>
+        </label>
       </div>
       <div class="modal-footer" style="justify-content:flex-end; gap:0.5rem;">
         <button class="btn btn-outline btn-sm" id="btnCancelTeacherSlotModal" type="button">Cancelar</button>
@@ -978,54 +994,54 @@
 
   <!-- Modal Configuración de Base de Datos en Tiempo Real y Seguridad (Firebase Auth + Realtime Database) -->
   <div id="cloudConfigModal" class="modal-backdrop hidden no-print">
-    <div class="modal-dialog" style="max-width:700px;">
+    <div class="modal-dialog" style="max-width:640px;">
       <div class="modal-header">
-        <h3>🔒 Seguridad y Base de Datos en Tiempo Real (Firebase Auth + Reglas Seguras)</h3>
+        <h3>☁️ Estado de Sincronización en la Nube</h3>
         <button class="modal-close" id="btnCloseCloudModal" type="button">✕</button>
       </div>
       <div class="modal-body">
         <p class="helper-text" style="margin-bottom:0.85rem;">
-          La base de datos está protegida mediante <strong>Firebase Authentication</strong> y <strong>Reglas de Seguridad (<code>auth != null</code>)</strong>. Solo los usuarios con sesión activa pueden leer o guardar horarios.
+          Los horarios se guardan automáticamente en la nube con acceso exclusivo para personal autorizado. Puedes descargar la versión más reciente si otro directivo realizó cambios.
         </p>
 
         <div class="cloud-status-banner" id="cloudModalStatusBanner">
           <strong>Estado actual:</strong> <span id="cloudModalStatusDetail">Conectado de forma segura</span>
         </div>
 
-        <div class="form-row" style="margin-top:1rem;">
-          <div class="form-group">
-            <label for="inputFirebaseDbUrl"><strong>URL de Firebase Realtime Database:</strong></label>
-            <input
-              type="url"
-              id="inputFirebaseDbUrl"
-              class="form-control"
-              placeholder="https://horarios-colegio-bc2db-default-rtdb.firebaseio.com"
-              style="margin-top:0.35rem; font-family:monospace; font-size:0.82rem;"
-            />
-          </div>
-          <div class="form-group">
-            <label for="inputFirebaseApiKey"><strong>Firebase Web API Key (Clave de API Web):</strong></label>
-            <input
-              type="text"
-              id="inputFirebaseApiKey"
-              class="form-control"
-              placeholder="AIzaSy..."
-              style="margin-top:0.35rem; font-family:monospace; font-size:0.82rem;"
-            />
-          </div>
-        </div>
+        <details class="technical-config-details" style="margin-top:1rem;">
+          <summary>🛠️ Configuración técnica avanzada (Soporte TI / Firebase)</summary>
+          <div class="technical-config-body">
+            <div class="form-row" style="margin-top:0.75rem;">
+              <div class="form-group">
+                <label for="inputFirebaseDbUrl"><strong>URL de Firebase Realtime Database:</strong></label>
+                <input
+                  type="url"
+                  id="inputFirebaseDbUrl"
+                  class="form-control"
+                  placeholder="https://horarios-colegio-bc2db-default-rtdb.firebaseio.com"
+                  style="margin-top:0.35rem; font-family:monospace; font-size:0.82rem;"
+                />
+              </div>
+              <div class="form-group">
+                <label for="inputFirebaseApiKey"><strong>Firebase Web API Key:</strong></label>
+                <input
+                  type="text"
+                  id="inputFirebaseApiKey"
+                  class="form-control"
+                  placeholder="AIzaSy..."
+                  style="margin-top:0.35rem; font-family:monospace; font-size:0.82rem;"
+                />
+              </div>
+            </div>
 
-        <div class="cloud-steps-box">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.45rem;">
-            <h4 style="margin:0;">🛡️ Reglas Seguras para eliminar la alerta de Firebase:</h4>
-            <button type="button" class="btn btn-primary btn-xs" id="btnCopySecurityRules">
-              📋 Copiar Reglas Seguras (.json)
-            </button>
-          </div>
-          <p style="font-size:0.8rem; color:#334155; margin-bottom:0.45rem;">
-            En <a href="https://console.firebase.google.com/project/horarios-colegio-bc2db/database/horarios-colegio-bc2db-default-rtdb/rules" target="_blank" rel="noopener">Firebase Console ➔ Realtime Database ➔ Reglas</a>, reemplaza las reglas por estas y haz clic en <strong>Publicar</strong>:
-          </p>
-          <pre id="firebaseSecureRulesCode" class="security-rules-pre">{
+            <div class="cloud-steps-box">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.45rem;">
+                <h4 style="margin:0;">🛡️ Reglas de Seguridad Firebase:</h4>
+                <button type="button" class="btn btn-primary btn-xs" id="btnCopySecurityRules">
+                  📋 Copiar Reglas (.json)
+                </button>
+              </div>
+              <pre id="firebaseSecureRulesCode" class="security-rules-pre">{
   "rules": {
     ".read": false,
     ".write": false,
@@ -1040,28 +1056,23 @@
     }
   }
 }</pre>
-          <ol style="margin-top:0.55rem; font-size:0.8rem;">
-            <li>Ve a <a href="https://console.firebase.google.com/project/horarios-colegio-bc2db/authentication/providers" target="_blank" rel="noopener">Authentication ➔ Sign-in method</a> y habilita <strong>Correo electrónico/contraseña</strong>.</li>
-            <li>En <a href="https://console.firebase.google.com/project/horarios-colegio-bc2db/authentication/users" target="_blank" rel="noopener">Authentication ➔ Users</a> haz clic en <strong>Agregar usuario</strong> para crear las cuentas de Dirección y UTP.</li>
-            <li>En <a href="https://console.firebase.google.com/project/horarios-colegio-bc2db/settings/general" target="_blank" rel="noopener">⚙️ Configuración del proyecto ➔ General</a> copia la <strong>Clave de API web (<code>AIzaSy...</code>)</strong> y pégala arriba.</li>
-          </ol>
-        </div>
+              <div style="display:flex; gap:0.45rem; flex-wrap:wrap; margin-top:0.65rem;">
+                <button class="btn btn-primary btn-xs" id="btnSaveCloudUrl" type="button">
+                  🔒 Guardar Credenciales
+                </button>
+                <button class="btn btn-danger-outline btn-xs" id="btnDisconnectCloud" type="button" title="Restaurar valores por defecto">
+                  Restablecer por defecto
+                </button>
+              </div>
+            </div>
+          </div>
+        </details>
       </div>
       <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
-        <div style="display:flex; gap:0.4rem;">
-          <button class="btn btn-outline btn-sm" id="btnForcePullCloud" type="button" title="Descargar el estado más reciente desde la nube">
-            ⬇️ Descargar de Nube
-          </button>
-          <button class="btn btn-danger-outline btn-sm" id="btnDisconnectCloud" type="button" title="Restaurar valores por defecto">
-            Restablecer
-          </button>
-        </div>
-        <div style="display:flex; gap:0.4rem;">
-          <button class="btn btn-primary btn-sm" id="btnSaveCloudUrl" type="button">
-            🔒 Guardar Credenciales y Sincronizar
-          </button>
-          <button class="btn btn-outline btn-sm" id="btnCancelCloudModal" type="button">Cerrar</button>
-        </div>
+        <button class="btn btn-primary btn-sm" id="btnForcePullCloud" type="button" title="Descargar el estado más reciente desde la nube">
+          🔄 Sincronizar desde la Nube
+        </button>
+        <button class="btn btn-outline btn-sm" id="btnCancelCloudModal" type="button">Cerrar</button>
       </div>
     </div>
   </div>
@@ -1216,6 +1227,7 @@
               <input type="number" id="teacherContractChronoInput" class="form-control" min="1" max="44" value="38" required />
             </div>
           </div>
+          <div id="teacherFormLiveRatioPreview" class="live-ratio-preview"></div>
           <div class="form-group">
             <label for="teacherPieHoursInput">Horas PIE / Nota</label>
             <input type="text" id="teacherPieHoursInput" class="form-control" placeholder="Ej: 3 hrs PIE" />
@@ -1237,9 +1249,9 @@
     </div>
   </div>
 
-  <!-- Modal Buscador de Reemplazos y Planificador de Licencias -->
+  <!-- Modal Buscador de Reemplazos y Planificador de Licencias por X Días -->
   <div id="freeTeachersModal" class="modal-backdrop hidden no-print">
-    <div class="modal-dialog" style="max-width:740px;">
+    <div class="modal-dialog" style="max-width:790px;">
       <div class="modal-header">
         <h3>🧑‍🏫 Reemplazos y Cobertura de Licencias</h3>
         <button class="modal-close" id="btnCloseFreeTeachersModal" type="button">✕</button>
@@ -1248,40 +1260,90 @@
         <!-- Sub-pestañas del modal -->
         <div class="modal-mode-tabs" id="replacementModeTabs">
           <button type="button" class="modal-mode-tab active" data-rep-mode="LEAVE">
-            🏥 Licencia de Profesor (por días)
+            🏥 Licencia por X días
+          </button>
+          <button type="button" class="modal-mode-tab" data-rep-mode="ACTIVE">
+            📋 Licencias Activas <span id="activeLeavesTabCount" class="mini-count-pill">0</span>
           </button>
           <button type="button" class="modal-mode-tab" data-rep-mode="SLOT">
-            🔍 Quién está libre en 1 bloque
+            🔍 Libre en 1 bloque
           </button>
         </div>
 
-        <!-- MODO 1: REEMPLAZOS POR LICENCIA DE PROFESOR -->
+        <!-- MODO 1: REEMPLAZOS POR LICENCIA DE X DÍAS -->
         <div id="replacementLeavePanel" class="form-stack">
-          <div class="leave-controls-grid">
+          <div id="leaveEditingNotice" class="leave-editing-notice hidden"></div>
+
+          <div class="leave-xdays-grid">
             <div class="form-group">
               <label for="leaveTeacherSelect">1. Profesor(a) con licencia</label>
               <select id="leaveTeacherSelect" class="form-control"></select>
             </div>
             <div class="form-group">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.3rem;">
-                <label style="margin:0;">2. Días de licencia</label>
-                <button type="button" class="btn-link-inline" id="btnLeaveSelectAllDays" style="font-size:0.74rem;">Toda la semana</button>
-              </div>
-              <div class="leave-days-pills" id="leaveDaysPills">
-                <label class="leave-day-pill"><input type="checkbox" value="0" checked /><span>Lun</span></label>
-                <label class="leave-day-pill"><input type="checkbox" value="1" checked /><span>Mar</span></label>
-                <label class="leave-day-pill"><input type="checkbox" value="2" /><span>Mié</span></label>
-                <label class="leave-day-pill"><input type="checkbox" value="3" /><span>Jue</span></label>
-                <label class="leave-day-pill"><input type="checkbox" value="4" /><span>Vie</span></label>
-              </div>
+              <label for="leaveStartDateInput">2. Desde fecha</label>
+              <input type="date" id="leaveStartDateInput" class="form-control" />
             </div>
+            <div class="form-group">
+              <label for="leaveDaysCountInput">3. Cantidad de días</label>
+              <input type="number" id="leaveDaysCountInput" class="form-control" min="1" max="30" value="3" />
+            </div>
+            <div class="form-group">
+              <label for="leaveDayModeSelect">4. Contar como</label>
+              <select id="leaveDayModeSelect" class="form-control">
+                <option value="business">Días de clases (Lun–Vie)</option>
+                <option value="calendar">Días corridos (Lic. médica)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="leave-quick-days-row">
+            <span class="leave-quick-label">Duración rápida:</span>
+            <div class="leave-quick-pills" id="leaveQuickDaysPills">
+              <button type="button" class="leave-preset-btn" data-days="1">1 día</button>
+              <button type="button" class="leave-preset-btn" data-days="2">2 días</button>
+              <button type="button" class="leave-preset-btn active" data-days="3">3 días</button>
+              <button type="button" class="leave-preset-btn" data-days="5">5 días</button>
+              <button type="button" class="leave-preset-btn" data-days="7">7 días</button>
+              <button type="button" class="leave-preset-btn" data-days="10">10 días</button>
+              <button type="button" class="leave-preset-btn" data-days="15">15 días</button>
+            </div>
+          </div>
+
+          <!-- Acciones rápidas de cobertura para los X días -->
+          <div class="leave-quick-cover-bar">
+            <button type="button" class="btn btn-primary btn-xs" id="btnAutoFillLeaveSubstitutes" title="Asignar automáticamente docentes internos libres según afinidad para todos los bloques de estos días">
+              🪄 Auto-asignar libres
+            </button>
+            <div class="leave-global-sub-box">
+              <input
+                type="text"
+                id="leaveGlobalSubInput"
+                class="form-control form-control-sm"
+                placeholder="O escribe reemplazante externo para los X días (Ej: Carolina Soto)"
+                maxlength="60"
+              />
+              <button type="button" class="btn btn-outline btn-xs" id="btnApplyGlobalLeaveSub" title="Aplicar este reemplazante externo a todos los bloques de la licencia">
+                👤 Aplicar a todos
+              </button>
+            </div>
+            <button type="button" class="btn btn-outline btn-xs" id="btnClearLeaveSelections" title="Limpiar todos los reemplazantes elegidos">
+              🧹 Limpiar
+            </button>
           </div>
 
           <div id="leaveReplacementSummary" class="leave-summary-bar hidden"></div>
           <div id="leaveReplacementResults" class="leave-results-container"></div>
         </div>
 
-        <!-- MODO 2: BUSCADOR PUNTUAL POR 1 BLOQUE -->
+        <!-- MODO 2: LICENCIAS ACTIVAS Y PROGRAMADAS -->
+        <div id="replacementActivePanel" class="form-stack hidden">
+          <p class="helper-text" style="padding:0;">
+            Las licencias aplicadas muestran el reemplazo temporal en los horarios durante esos días <strong>sin modificar el horario base anual</strong>. Al terminar la fecha, caducan automáticamente.
+          </p>
+          <div id="activeLeavesListContainer" class="active-leaves-list"></div>
+        </div>
+
+        <!-- MODO 3: BUSCADOR PUNTUAL POR 1 BLOQUE -->
         <div id="replacementSlotPanel" class="form-stack hidden">
           <p class="helper-text" style="padding:0;">
             Selecciona un día y bloque para ver qué docentes están <strong>libres y disponibles</strong> para cubrir esa hora puntual.
@@ -1306,9 +1368,14 @@
         </div>
       </div>
       <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
-        <button class="btn btn-primary btn-sm" id="btnCopyLeavePlanWhatsApp" type="button">
-          💬 Copiar Plan de Reemplazos (WhatsApp)
-        </button>
+        <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" id="btnSaveLeavePlan" type="button">
+            ✅ Aplicar Reemplazo por X días
+          </button>
+          <button class="btn btn-outline btn-sm" id="btnCopyLeavePlanWhatsApp" type="button">
+            💬 Copiar Plan (WhatsApp)
+          </button>
+        </div>
         <button class="btn btn-outline btn-sm" id="btnCancelFreeTeachersModal" type="button">Cerrar</button>
       </div>
     </div>

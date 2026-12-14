@@ -1,61 +1,56 @@
 # Manual de Usuario — Sistema de Gestión de Horarios Escolares (Christian College)
 
-Bienvenido(a) al **Sistema de Gestión de Horarios Escolares** de **Christian College**. Esta plataforma permite planificar los horarios de **1º a 8º Básico**, controlar la carga docente legal (proporción **65/35**, horas **SEP** y **PIE**), prevenir **topones horarios en tiempo real** y exportar documentos **PDF vectoriales oficiales** desde computador, tablet o celular.
+Bienvenido(a) al **Sistema de Gestión de Horarios Escolares** de **Christian College**. Esta plataforma permite planificar los horarios de **1º a 8º Básico**, controlar la carga docente legal (proporción **65/35**, horas **SEP** y **PIE**), prevenir **topones horarios en tiempo real**, coordinar **reemplazos por licencia** y exportar documentos **PDF vectoriales oficiales** desde computador, tablet o celular.
 
 ---
 
-## 1. Asignación Directa en el Calendario y Co-docencia en 3º y 4º Básico
-El sistema está diseñado para el flujo de trabajo de Dirección y UTP: **colocar primero a los profesores directamente en el calendario y revisar después cuántas horas tiene cada uno**, bloqueando únicamente topones reales de horario:
+## 1. Asignación Directa en el Calendario y Bloques de 90 min
+El sistema está pensado para trabajar de forma visual y rápida sin topones:
 
-1. **Asignación libre en cualquier vista (`🗓️ Horario por Curso`, `📊 Panorama General` o `👨‍🏫 Horario por Profesor`)**:
-   - **Clic directo en celda**: Toca cualquier bloque del calendario y elige libremente **Asignatura + Profesor disponible** (sin bloqueos por topes previos de horas).
-   - **Desde el Horario por Profesor**: Entra a **`👨‍🏫 Horario por Profesor`**, toca cualquier bloque libre y elige el **Curso + Asignatura**, o activa el selector rápido superior para pintar varios bloques seguidos.
-   - **Con la paleta lateral / arrastrar**: Selecciona o arrastra un ramo/profesor desde la columna izquierda hacia el calendario.
-2. **Co-docencia en Lenguaje y Matemática (3º y 4º Básico — en el mismo bloque)**:
-   - En **3º y 4º Básico**, las asignaturas de **Lenguaje** y **Matemática** permiten asignar un **Co-docente en sala** junto al profesor titular en el mismo bloque (ya sea en todas las horas del ramo o solo en algunos bloques).
-   - Puedes activarlo directamente desde **`+ 🤝 Asignar Co-docente en sala`** en la paleta del curso, eligiendo el co-docente en el pincel/celda, desde **`👨‍🏫 Horario por Profesor`** o desde **`📚 Plan de Estudio`**.
-3. **Apoyo SEP en Educación Física y Asistente de Aula (`A:`)**:
-   - En asignaturas con apoyo SEP (como **Educación Física: Francisco / DANI SEP**), ambos quedan registrados en el mismo bloque sin generar falso topón entre sí, pero impidiendo que cualquiera de los dos sea asignado a otro curso a esa misma hora.
-   - Cada curso permite registrar su **Profesor(a) Jefe** y su **Asistente de Aula (`A:`)**, los cuales se muestran en el calendario, Panorama General, WhatsApp, CSV y en el encabezado oficial del **PDF**.
-4. **Revisión automática de horas por profesor y Carga 2027**:
-   - A medida que ubicas clases en el horario, el panel lateral **`📊 Horas por Profesor (En Vivo)`** y la pestaña **`📑 Docentes y Carga`** calculan en tiempo real cuántas horas pedagógicas y cronológicas acumula cada docente y en qué cursos/ramos está asignado.
-   - En el año **2027** (o desde **`📖 Ayuda y Opciones UTP` ➔ `📅 Cargar Nómina y Carga Oficial 2027`**), puedes cargar con 1 clic la nómina docente 2027, jefaturas, asistentes (`Mary`, `Karina`, `Jeny`), **Taller Electivo (Martes)** y **Taller Rotativo (Jueves)**, ya sea con el calendario en blanco (`0/38`) o pre-armado sin topones.
-5. **Mover, intercambiar o quitar bloques**:
-   - **En PC**: Arrastra un bloque asignado sobre otro para moverlo o hacer enroque.
-   - **En tablet y celular (2 toques)**: Activa **`🔄 Mover / Intercambiar`**, toca el bloque de origen y luego el bloque de destino.
-   - **Quitar o Deshacer**: Usa el botón **`✕`**, **`🧹 Modo Borrador`** o **`↩️ Deshacer`**.
+1. **Clic directo en cualquier bloque (`🗓️ Horario por Curso` o `📊 Panorama General`)**:
+   - Toca cualquier celda del calendario para elegir **Asignatura + Profesor disponible** (o usa los botones de 1 clic del curso).
+   - **Doble bloque de 90 min**: Cuando el bloque siguiente dentro del mismo tramo (sin cruzar recreos) está libre, puedes marcar **`⚡ Doble hora`** o tocar **`⚡ 90m`** para asignar 2 bloques seguidos de una vez.
+2. **Barra de asignaturas pendientes del curso (1 clic)**:
+   - Si al curso le faltan horas planificadas, aparece arriba del horario la barra **`📌 Faltan en este curso`**.
+   - Toca cualquier chip (ej. `HIST faltan 2h`) para activar el modo de ubicación rápida: los bloques libres se iluminan en **verde** y los topones en **rojo**.
+3. **Co-docencia (3º–4º Básico), Apoyo SEP y Asistentes (`A:`)**:
+   - Al editar un bloque puedes sumar un **Co-docente / Apoyo SEP** en la misma hora (por ejemplo Lenguaje/Matemática 3º–4º o Educación Física con DANI SEP). Ambos quedan validados sin topones.
+   - En **`📚 Plan de Estudio`** puedes configurar el **Profesor(a) Jefe** y el **Asistente de Aula (`A:`)** de cada curso para vistas, WhatsApp, CSV y PDF oficial.
+4. **Mover, intercambiar o quitar bloques**:
+   - **Arrastrar y soltar (PC)**: Arrastra un bloque sobre otro para moverlo o hacer enroque.
+   - **Modo `🔄 Mover` (PC, tablet y celular)**: Toca el bloque de origen y el sistema iluminará en **verde** los destinos válidos y en **rojo** los que generarían topón.
+   - **Quitar o Deshacer**: Usa **`✕`**, **`🧹 Borrador`**, el botón **`↩️ Deshacer`** que aparece en las notificaciones o `Ctrl + Z`.
 
 ---
 
-## 2. Prevención de Topones, Alertas Pedagógicas y Ventanas
-- **Bloqueo automático de Topones (`⛔ Topón`)**: Al seleccionar una asignatura, el calendario marca en rojo los bloques donde el profesor ya hace clases en otro curso. El indicador superior **`🟢 0 Topones detectados`** confirma en todo momento la validez global.
-- **Aviso pedagógico no bloqueante**: Si una misma asignatura queda con **3 o más bloques consecutivos** en un mismo día, aparece un aviso amarillo informativo sobre el calendario del curso.
-- **Detector de Ventanas Docentes (`🪟 Ventanas`)**: En **`👨‍🏫 Horario por Profesor`**, el sistema calcula automáticamente las horas libres intermedias entre la primera y última clase de cada día y las resalta visualmente.
+## 2. Horario por Profesor, Disponibilidad y Reemplazos
+- **Edición en la misma vista (`👨‍🏫 Horario por Profesor`)**:
+  - Toca un bloque libre para asignar curso y asignatura (con opción de **doble bloque 90 min**).
+  - Toca un bloque ya asignado para editarlo sin salir de la pestaña (o presiona **`🏫 Ir al curso`** si deseas abrir el horario completo de ese curso).
+  - Activa **`🔒 No Disponibles`** para bloquear horas en que un docente no puede hacer clases.
+  - El sistema calcula y resalta automáticamente las **🪟 Ventanas** entre la primera y última clase de cada día.
+- **Reemplazos y Licencias por X días (`🧑‍🏫 Reemplazos`)**:
+  - Indica el **docente con licencia**, la **fecha de inicio** y la **cantidad de días** (hábiles escolares o corridos de licencia médica, ej. 3, 5, 7 o 15 días).
+  - Puedes usar **`🪄 Auto-asignar libres`** (priorizando afinidad: `🏫 Prof. Jefe`, `⭐ Misma asignatura`, `📚 Mismo ciclo` y sin cruzar dos licencias), asignar un **reemplazante externo único para todos los días**, o elegir bloque por bloque.
+  - Al presionar **`✅ Aplicar Reemplazo por X días`**, el reemplazo queda visible en los horarios durante esas fechas **sin modificar el horario base anual**, y caduca automáticamente al cumplirse la fecha de término. También puedes copiar el plan por **WhatsApp**.
 
 ---
 
 ## 3. Panorama General (Todos los Cursos)
-En la pestaña **`📊 Panorama General (Todos los Cursos)`**:
-1. **Tarjetas de Avance (`1º` a `8º`)**: Muestran el porcentaje de completitud (`38 / 38 hrs`). Al tocar cualquiera, te lleva directo a ese curso.
-2. **Vista Comparativa por Día (`Lunes` a `Viernes`)**: Muestra los 8 cursos en paralelo con columna de verificación **`✅ Sin topón`** y edición directa al tocar cualquier celda.
-3. **Vista `📅 Semana Compacta`**: Muestra los 38 bloques semanales de todos los cursos en una sola matriz.
-4. **Filtro `🔍 Destacar Profesor`**: Ilumina todos los bloques donde un docente tiene clases en la semana.
+En **`📊 Panorama General`**:
+1. **Tarjetas de Avance (`1º` a `8º`)**: Muestran el progreso (`38 / 38 bloques`) y permiten saltar directo a cada curso.
+2. **Vista por Día (`Lunes` a `Viernes`)**: Muestra los 8 cursos en paralelo con columna **`✅ Sin topón`** y edición directa al tocar cualquier celda.
+3. **Vista `📅 Semana Compacta`** y filtro **`🔍 Destacar Profesor`**: Ilumina rápidamente todos los bloques de un docente durante la semana.
 
 ---
 
-## 4. Años Escolares Dinámicos, Guardado en la Nube y Respaldos
-- **Crear o clonar un nuevo Año Escolar (`+`)**: En la barra superior, junto al selector de año (`2026`, `2027`), presiona **`+`** para crear un nuevo año escolar (ej. `2028`) eligiendo si deseas clonar docentes, cursos y planes de estudio del año actual.
-- **Guardar en la Nube (`💾 Guardar Cambios`)**: Cuando realizas modificaciones, el botón superior cambia a naranja. Presiónalo (o usa `Ctrl + S`) para publicar los cambios en Firebase. Si otro usuario guardó una versión más reciente mientras editabas, el sistema te avisará antes de sobrescribir.
-- **Herramientas avanzadas y respaldos**: En **`📖 Ayuda y Opciones UTP`** encontrarás el acceso a **Bloques y Recreos**, **Descargar/Restaurar copia de seguridad (`.json`)**, **Estado de Base de Datos**, **Cargar Horario Base Propuesto (38/38)** y **Reiniciar Todo el Año a Cero (0/38)**.
+## 4. Autoguardado Seguro, Años Escolares y Respaldos
+- **Borrador local y autoguardado en la nube**: Cada cambio se respalda automáticamente en tu navegador y se sincroniza a los pocos segundos con Firebase (verificando primero que otro directivo no haya guardado una versión más nueva). También puedes guardar al instante con **`💾 Guardar Cambios`** o `Ctrl + S`.
+- **Años Escolares (`+`)**: Crea o clona nuevos años escolares (ej. `2028`) desde el selector superior.
+- **Configuración UTP (`⚙️`)**: Accede a **Bloques y Recreos**, **Estado de Sincronización en la Nube**, copias locales **`.json`** y carga inicial del año escolar.
 
 ---
 
-## 5. Carga Docente (65/35 y SEP) y Plan de Estudio
-- **Dashboard 65/35 (`📑 Carga Docente`)**: Muestra en la parte superior el resumen de planta docente, cumplimiento legal 65/35, avance global de horas y ventanas totales. Desde la tabla (o tarjetas en móvil) puedes abrir la **`📋 Ficha`** detallada o editar horas de contrato, Kº/CRA, SEP y PIE.
-- **Plan de Estudio (`📚 Plan de Estudio por Curso`)**: Permite agregar, editar o eliminar cursos y asignaturas, asignar el docente encargado y controlar las horas planificadas vs. asignadas en calendario.
-
----
-
-## 6. Exportación PDF Oficial y Planilla CSV
-- **Exportar PDF Oficial (`📄 Exportar PDF Oficial`)**: Abre el Centro de Exportación vectorial para generar y previsualizar documentos exactos en hoja **A4, Carta u Oficio** (horario por curso, carpeta de todos los cursos, ficha/horario docente, panorama diario, sábana semanal y cuadro legal 65/35).
-- **Exportar Planilla (`📊 Exportar Planilla`)**: Descarga el archivo `.csv` compatible con Excel y Google Sheets.
+## 5. Carga Docente (65/35 y SEP) y Exportación Oficial
+- **Carga Docente (`📑 Carga Docente`)**: Revisa horas en horario, proporción legal **65/35**, horas Kº/CRA, SEP y PIE. Al crear o editar un profesor verás el **cálculo 65/35 en vivo** mientras ingresas sus horas.
+- **Exportar (`📤 Exportar`)**: Genera **PDF vectoriales oficiales** (por curso, todos los cursos, ficha/horario docente, panorama diario, sábana semanal y cuadro legal 65/35) en hoja **A4, Carta u Oficio**, o descarga planilla **`.csv`** para Excel / Google Sheets.

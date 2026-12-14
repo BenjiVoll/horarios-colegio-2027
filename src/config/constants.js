@@ -54,6 +54,7 @@ let lastSyncedUpdatedAt = 0;
 let undoStack = [];
 let redoStack = [];
 let cloudSyncTimer = null;
+let autoSaveTimer = null;
 let isPushingToCloud = false;
 let hasUnsavedChanges = false;
 
@@ -65,6 +66,7 @@ let state = {
   requirements: [],
   assignments: {},
   teacherUnavailable: {},
+  leaves: [],
   updatedAt: 0,
   clientId: CLIENT_SESSION_ID
 };
@@ -101,6 +103,10 @@ let ui = {
 
 function getStorageKeyForYear(year) {
   return `${STORAGE_PREFIX}${year}`;
+}
+
+function getDraftFlagKeyForYear(year) {
+  return `${STORAGE_PREFIX}draft_${year}`;
 }
 
 function getActiveFirebaseUrl() {

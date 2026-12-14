@@ -102,7 +102,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       contractChrono: 44,
       pieInfo: 'PIE',
       sepDetail:
-        'Matemática 5º a 8º (24h), Cs. Naturales 5º a 8º (16h), Orientación 6º (1h). Se ubican 34h en horario (7h pendientes para directiva por talleres simultáneos).',
+        'Matemática 5º a 8º (24h), Cs. Naturales 5º a 8º (16h), Orientación 6º (1h).',
       nonTeachingDetail: stdNonTeaching,
       color: '#0284c7'
     },
@@ -117,7 +117,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       contractChrono: 44,
       pieInfo: 'PIE',
       sepDetail:
-        'Lenguaje 5º a 8º (24h), Historia 5º a 8º (16h), Orientación 7º (1h). Se ubican 34h en horario (7h pendientes para directiva por talleres simultáneos).',
+        'Lenguaje 5º a 8º (24h), Historia 5º a 8º (16h), Orientación 7º (1h).',
       nonTeachingDetail: stdNonTeaching,
       color: '#dc2626'
     },
@@ -862,7 +862,8 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
     periods,
     requirements,
     assignments,
-    teacherUnavailable: {}
+    teacherUnavailable: {},
+    leaves: []
   };
 }
 

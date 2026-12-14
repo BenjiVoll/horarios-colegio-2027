@@ -78,7 +78,8 @@ function hexToRgba(hex, alpha = 0.14) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function showToast(message, type = 'info') {
+function showToast(message, type = 'info', options = {}) {
+  const showUndo = Boolean(options && options.undoable && typeof performUndo === 'function' && undoStack.length > 0);
   if (typeof Swal !== 'undefined' && typeof Swal.mixin === 'function') {
     const iconMap = {
       success: 'success',
@@ -94,13 +95,16 @@ function showToast(message, type = 'info') {
     const Toast = Swal.mixin({
       toast: true,
       position: 'top-end',
-      showConfirmButton: false,
+      showConfirmButton: showUndo,
+      confirmButtonText: '↩️ Deshacer',
       showCloseButton: true,
-      timer: type === 'error' || type === 'warn' ? 5200 : 3800,
+      timer: showUndo ? 6000 : type === 'error' || type === 'warn' ? 5200 : 3800,
       timerProgressBar: true,
+      buttonsStyling: false,
       customClass: {
         popup: `cc-swal-toast cc-swal-toast-${type}`,
-        title: 'cc-swal-toast-title'
+        title: 'cc-swal-toast-title',
+        confirmButton: 'cc-swal-toast-undo-btn'
       },
       didOpen: (toastEl) => {
         if (toastEl && typeof toastEl.addEventListener === 'function') {
@@ -112,6 +116,10 @@ function showToast(message, type = 'info') {
     Toast.fire({
       icon: swalIcon,
       title: cleanMsg || String(message ?? '')
+    }).then((res) => {
+      if (showUndo && res && res.isConfirmed) {
+        performUndo();
+      }
     });
     return;
   }

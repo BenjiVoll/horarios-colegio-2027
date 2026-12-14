@@ -31,6 +31,7 @@ function renderTabById(tabId) {
 function renderAll(forceAllTabs = false) {
   ensureValidSelections();
   updateGlobalCounters();
+  if (typeof updateActiveLeavesBadges === 'function') updateActiveLeavesBadges();
   if (forceAllTabs) {
     renderSchedulerTab();
     renderPanoramaGeneralTab();
@@ -277,7 +278,7 @@ function renderSchedulerTab() {
         cargaBannerEl.innerHTML = `
           <div class="carga-banner-flex">
             <div>
-              <strong>📐 Talleres Oficiales y Bloques de 90 min (${currentSchoolYear}):</strong> Haz clic al lado para fijar Talleres en <strong>11:55–13:25 (1º–4º)</strong> y <strong>14:10–15:40 (5º–8º)</strong>, ordenar todo en bloques de 90 min (1º–4º en 38/38 + 34h de Fabián y Manuel) y dejar en blanco los bloques pendientes de directiva en 5º–8º.
+              <strong>📐 Talleres Oficiales y Bloques de 90 min (${currentSchoolYear}):</strong> Haz clic al lado para fijar Talleres en <strong>11:55–13:25 (1º–4º)</strong> y <strong>14:10–15:40 (5º–8º)</strong> y ordenar las clases en bloques dobles de 90 min sin topones.
             </div>
             <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
               <button type="button" class="btn btn-primary btn-xs" id="btnBannerAlign90">✨ Aplicar Talleres y Orden 90 min</button>
@@ -288,18 +289,6 @@ function renderSchedulerTab() {
         cargaBannerEl.querySelector('#btnBannerAlign90')?.addEventListener('click', () => {
           if (typeof applyOfficial2027Preset === 'function') applyOfficial2027Preset(true);
         });
-      } else if (overloads.hasWarnings) {
-        const tWarn = overloads.teacherOverloads
-          .map((x) => `<strong>${escapeHtml(x.teacher.name)}</strong> (${x.planned}h en plan, 34h máx. ubicables fuera de talleres)`)
-          .join(', ');
-        cargaBannerEl.innerHTML = `
-          <div class="carga-banner-flex warn">
-            <div>
-              ℹ️ <strong>Pendiente para Directiva (5º a 8º Básico):</strong> ${tWarn}. Los bloques restantes en 5º a 8º quedan libres en blanco para asignar docente.
-            </div>
-          </div>
-        `;
-        cargaBannerEl.classList.remove('hidden');
       } else {
         cargaBannerEl.innerHTML = '';
         cargaBannerEl.classList.add('hidden');
@@ -307,8 +296,12 @@ function renderSchedulerTab() {
     }
   }
 
-  // Asegurar que no quede un modo de pincel huérfano activo
-  if (ui.selectedPaletteReqId && !['ERASER', 'SWAP'].includes(ui.selectedPaletteReqId)) {
+  // Validar modo activo (permitir ERASER, SWAP o un reqId válido del curso actual para pintar en 1 clic)
+  if (
+    ui.selectedPaletteReqId &&
+    !['ERASER', 'SWAP'].includes(ui.selectedPaletteReqId) &&
+    !state.requirements.some((r) => r.id === ui.selectedPaletteReqId && r.courseId === ui.activeCourseId)
+  ) {
     ui.selectedPaletteReqId = null;
     ui.selectedPaletteTeacherId = null;
   }
@@ -337,9 +330,9 @@ function renderSchedulerTab() {
       const srcAssign = state.assignments[slotKey(ui.swapSourceSlot.courseId, ui.swapSourceSlot.dayIndex, ui.swapSourceSlot.periodId)];
       const srcDayName = DAYS[ui.swapSourceSlot.dayIndex]?.name || '';
       const srcLabel = srcAssign ? `${srcAssign.shortCode || srcAssign.subject} (${srcDayName})` : 'Bloque seleccionado';
-      if (hintEl) hintEl.textContent = `🔄 Moviendo ${srcLabel}: ahora toca el bloque de destino (libre para mover, u ocupado para intercambiar).`;
+      if (hintEl) hintEl.textContent = `🔄 Moviendo ${srcLabel}: los bloques en verde están disponibles para mover o intercambiar.`;
       if (mobileBar && mobileBarText) {
-        mobileBarText.textContent = `🔄 Moviendo ${srcLabel} → toca destino`;
+        mobileBarText.textContent = `🔄 Moviendo ${srcLabel} → toca destino en verde`;
         mobileBar.classList.remove('hidden');
       }
     } else {
@@ -349,12 +342,88 @@ function renderSchedulerTab() {
         mobileBar.classList.remove('hidden');
       }
     }
+  } else if (ui.selectedPaletteReqId) {
+    const activeReq = state.requirements.find((r) => r.id === ui.selectedPaletteReqId);
+    const activeT = activeReq ? state.teachers.find((t) => t.id === activeReq.teacherId) : null;
+    const reqLabel = activeReq ? `[${activeReq.shortCode || ''}] ${activeReq.subject}` : 'Asignatura';
+    const profLabel = activeT ? ` (${activeT.initials})` : '';
+    if (hintEl) {
+      hintEl.textContent = `📌 Asignación rápida activa: ${reqLabel}${profLabel} — toca cualquier bloque en verde para ubicarlo (los topones se marcan en rojo).`;
+    }
+    if (mobileBar && mobileBarText) {
+      mobileBarText.textContent = `📌 Ubicando ${reqLabel}${profLabel} — toca bloque libre`;
+      mobileBar.classList.remove('hidden');
+    }
   } else {
     if (hintEl) {
       hintEl.textContent =
         'Haz clic en cualquier bloque para asignar o editar · Arrastra un bloque sobre otro para intercambiar.';
     }
     if (mobileBar) mobileBar.classList.add('hidden');
+  }
+
+  // Barra de asignaturas faltantes del curso (1 clic para activar pincel con vista previa de topones)
+  const missingBarEl = document.getElementById('courseMissingSubjectsBar');
+  if (missingBarEl && ui.activeCourseId) {
+    const missingItems = courseReqs
+      .map((r) => {
+        const assigned = getAssignedHoursForRequirement(r.id);
+        const target = Number(r.hoursPerWeek || 0);
+        const missing = Math.max(0, target - assigned);
+        return { req: r, assigned, target, missing };
+      })
+      .filter((x) => x.missing > 0)
+      .sort((a, b) => b.missing - a.missing || a.req.subject.localeCompare(b.req.subject));
+
+    if (missingItems.length > 0) {
+      const chipsHtml = missingItems
+        .map(({ req, missing }) => {
+          const t = state.teachers.find((x) => x.id === req.teacherId);
+          const isSelected = ui.selectedPaletteReqId === req.id;
+          return `
+            <button type="button"
+                    class="missing-subj-chip ${isSelected ? 'active' : ''}"
+                    data-req-id="${req.id}"
+                    title="Toca para ubicar bloques de ${escapeHtml(req.subject)} (${t ? escapeHtml(t.name) : ''}) con 1 clic">
+              <span class="missing-subj-dot" style="background:${t ? t.color : '#2563eb'}"></span>
+              <strong>${escapeHtml(req.shortCode || req.subject)}</strong>
+              <span>faltan ${missing}h</span>
+              ${t ? `<small>(${escapeHtml(t.initials)})</small>` : ''}
+            </button>
+          `;
+        })
+        .join('');
+
+      const activeClearBtn =
+        ui.selectedPaletteReqId && !['ERASER', 'SWAP'].includes(ui.selectedPaletteReqId)
+          ? `<button type="button" class="btn btn-outline btn-xs js-clear-missing-paint">✕ Soltar</button>`
+          : '';
+
+      missingBarEl.innerHTML = `
+        <div class="missing-bar-label">📌 Faltan en este curso:</div>
+        <div class="missing-bar-chips">${chipsHtml}${activeClearBtn}</div>
+      `;
+      missingBarEl.classList.remove('hidden');
+
+      missingBarEl.querySelectorAll('.missing-subj-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const rid = chip.dataset.reqId;
+          ui.selectedPaletteReqId = ui.selectedPaletteReqId === rid ? null : rid;
+          ui.selectedPaletteTeacherId = null;
+          ui.swapSourceSlot = null;
+          renderSchedulerTab();
+        });
+      });
+
+      missingBarEl.querySelector('.js-clear-missing-paint')?.addEventListener('click', () => {
+        ui.selectedPaletteReqId = null;
+        ui.selectedPaletteTeacherId = null;
+        renderSchedulerTab();
+      });
+    } else {
+      missingBarEl.innerHTML = '';
+      missingBarEl.classList.add('hidden');
+    }
   }
 
   // Alertas pedagógicas no bloqueantes (3+ bloques consecutivos de la misma asignatura)
@@ -404,13 +473,16 @@ function getTeacherWeeklyTargetSummary(teacher) {
 }
 
 /**
- * Devuelve el bloque de clases inmediatamente siguiente el mismo día si está habilitado y libre para el curso.
+ * Devuelve el bloque de clases inmediatamente siguiente el mismo día SOLO si no cruza un recreo/almuerzo
+ * y está habilitado y libre para el curso (respetando tramos continuos de 90 min).
  */
 function getNextAvailableClassPeriod(courseId, dayIndex, periodId) {
-  const classPeriods = state.periods.filter((p) => p.type !== 'break' && !isPeriodDisabledOnDay(p, dayIndex));
-  const idx = classPeriods.findIndex((p) => p.id === periodId);
-  if (idx === -1 || idx + 1 >= classPeriods.length) return null;
-  const nextPeriod = classPeriods[idx + 1];
+  const rawIdx = state.periods.findIndex((p) => p.id === periodId);
+  if (rawIdx === -1 || rawIdx + 1 >= state.periods.length) return null;
+  const nextPeriod = state.periods[rawIdx + 1];
+  if (!nextPeriod || nextPeriod.type === 'break' || isPeriodDisabledOnDay(nextPeriod, dayIndex)) {
+    return null;
+  }
   const nextKey = slotKey(courseId, dayIndex, nextPeriod.id);
   if (state.assignments[nextKey]) return null;
   return nextPeriod;
@@ -614,6 +686,55 @@ function renderLiveTeacherHoursSidebar() {
   });
 }
 
+/**
+ * Evalúa si mover o intercambiar `swapSourceSlot` hacia (toDay, toPeriodId) es válido sin topones ni restricciones.
+ */
+function previewSwapTargetValidity(courseId, fromDay, fromPeriodId, toDay, toPeriodId) {
+  const srcAssign = state.assignments[slotKey(courseId, fromDay, fromPeriodId)];
+  if (!srcAssign) return { valid: false, reason: '' };
+  const dstAssign = state.assignments[slotKey(courseId, toDay, toPeriodId)] || null;
+
+  // Verificar docentes del bloque origen al llegar al destino
+  const srcTeachers = [srcAssign.teacherId, srcAssign.coTeacherId].filter(Boolean);
+  for (const tid of srcTeachers) {
+    const t = state.teachers.find((x) => x.id === tid);
+    if (t && t.isMultiCourseWorkshop) continue;
+    const conflict = findTeacherConflict(tid, toDay, toPeriodId, courseId);
+    if (conflict) {
+      const otherC = state.courses.find((c) => c.id === conflict.courseId);
+      return {
+        valid: false,
+        reason: `⛔ ${t ? t.initials : ''} ocupado en ${otherC ? otherC.short || otherC.name : 'otro curso'}`
+      };
+    }
+    if (isTeacherUnavailable(tid, toDay, toPeriodId)) {
+      return { valid: false, reason: `🔒 ${t ? t.initials : ''} no disp.` };
+    }
+  }
+
+  // Si el destino está ocupado, verificar docentes del bloque destino al volver al origen
+  if (dstAssign) {
+    const dstTeachers = [dstAssign.teacherId, dstAssign.coTeacherId].filter(Boolean);
+    for (const tid of dstTeachers) {
+      const t = state.teachers.find((x) => x.id === tid);
+      if (t && t.isMultiCourseWorkshop) continue;
+      const conflict = findTeacherConflict(tid, fromDay, fromPeriodId, courseId);
+      if (conflict) {
+        const otherC = state.courses.find((c) => c.id === conflict.courseId);
+        return {
+          valid: false,
+          reason: `⛔ ${t ? t.initials : ''} ocupado en ${otherC ? otherC.short || otherC.name : 'otro curso'}`
+        };
+      }
+      if (isTeacherUnavailable(tid, fromDay, fromPeriodId)) {
+        return { valid: false, reason: `🔒 ${t ? t.initials : ''} no disp.` };
+      }
+    }
+  }
+
+  return { valid: true, reason: '' };
+}
+
 function renderCourseCalendarGrid() {
   const headerRow = document.getElementById('courseScheduleHeader');
   const tbody = document.getElementById('courseScheduleBody');
@@ -685,14 +806,29 @@ function renderCourseCalendarGrid() {
       const key = slotKey(ui.activeCourseId, day.index, period.id);
       const currentAssignment = state.assignments[key];
 
-      if (
+      const isSwapOrigin =
         ui.selectedPaletteReqId === 'SWAP' &&
         ui.swapSourceSlot &&
         ui.swapSourceSlot.courseId === ui.activeCourseId &&
         Number(ui.swapSourceSlot.dayIndex) === Number(day.index) &&
-        ui.swapSourceSlot.periodId === period.id
-      ) {
+        ui.swapSourceSlot.periodId === period.id;
+
+      let swapPreview = null;
+      if (isSwapOrigin) {
         td.classList.add('slot-swap-source');
+      } else if (
+        ui.selectedPaletteReqId === 'SWAP' &&
+        ui.swapSourceSlot &&
+        ui.swapSourceSlot.courseId === ui.activeCourseId
+      ) {
+        swapPreview = previewSwapTargetValidity(
+          ui.activeCourseId,
+          ui.swapSourceSlot.dayIndex,
+          ui.swapSourceSlot.periodId,
+          day.index,
+          period.id
+        );
+        td.classList.add(swapPreview.valid ? 'slot-swap-valid' : 'slot-swap-invalid');
       }
 
       let conflictOtherCourse = null;
@@ -754,14 +890,43 @@ function renderCourseCalendarGrid() {
           ? `<div class="block-room-tag">📍 ${escapeHtml(currentAssignment.room)}</div>`
           : '';
 
+        const leaveCov =
+          typeof getActiveLeaveCoverageForSlot === 'function'
+            ? getActiveLeaveCoverageForSlot(currentAssignment.teacherId, day.index, period.id, ui.activeCourseId)
+            : null;
+        const leaveBadgeHtml = leaveCov
+          ? leaveCov.substitute
+            ? `<div class="block-leave-badge covered" title="Licencia del ${escapeHtml(
+                formatShortDateEs(leaveCov.leave.startDate)
+              )} al ${escapeHtml(formatShortDateEs(leaveCov.leave.endDate))} (${leaveCov.leave.daysCount}d) — Reemplaza: ${escapeHtml(
+                leaveCov.substitute.name
+              )}">🏥 Reemp: ${escapeHtml(
+                leaveCov.substitute.type === 'external'
+                  ? leaveCov.substitute.name
+                  : leaveCov.substitute.initials || leaveCov.substitute.name
+              )} <small>(${escapeHtml(leaveCov.shortDate)})</small></div>`
+            : `<div class="block-leave-badge pending" title="Docente con licencia (${escapeHtml(
+                formatShortDateEs(leaveCov.leave.startDate)
+              )}–${escapeHtml(formatShortDateEs(leaveCov.leave.endDate))}), falta asignar reemplazante">🏥 Licencia (${escapeHtml(
+                leaveCov.shortDate
+              )})</div>`
+          : '';
+
+        const swapInvalidHint =
+          swapPreview && !swapPreview.valid && swapPreview.reason
+            ? `<div class="swap-invalid-tag">${escapeHtml(swapPreview.reason)}</div>`
+            : '';
+
         td.innerHTML = `
-          <div class="assigned-block" draggable="true" title="Toca para cambiar Ramo/Profesor o arrastra para intercambiar" style="border-left-color:${color}; background:${bg}">
+          <div class="assigned-block ${leaveCov ? 'has-active-leave' : ''}" draggable="true" title="Toca para cambiar Ramo/Profesor o arrastra para intercambiar" style="border-left-color:${color}; background:${bg}">
             <button type="button" class="block-remove-btn no-print" title="Quitar bloque">✕</button>
             <div class="block-subject">${escapeHtml(currentAssignment.subject)}</div>
             <div class="block-teacher">👨‍🏫 ${assignedTeacher ? `${escapeHtml(assignedTeacher.name)} (${escapeHtml(initials)})` : ''}</div>
             ${coTeacherBadge}
+            ${leaveBadgeHtml}
             ${roomBadge}
             ${conflictHint}
+            ${swapInvalidHint}
           </div>
         `;
 
@@ -781,9 +946,15 @@ function renderCourseCalendarGrid() {
 
         td.querySelector('.block-remove-btn').addEventListener('click', (e) => {
           e.stopPropagation();
-          removeSlotAssignment(ui.activeCourseId, day.index, period.id);
-          renderAll();
+          if (removeSlotAssignment(ui.activeCourseId, day.index, period.id)) {
+            renderAll();
+            showToast('Bloque quitado del horario.', 'info', { undoable: true });
+          }
         });
+      } else if (swapPreview && !swapPreview.valid) {
+        td.innerHTML = `<div class="conflict-warning-chip"><strong>${escapeHtml(swapPreview.reason || '⛔ No disponible')}</strong></div>`;
+      } else if (swapPreview && swapPreview.valid) {
+        td.innerHTML = `<div class="empty-slot-placeholder swap-valid-label">✓ Mover aquí</div>`;
       } else if (conflictOtherCourse) {
         td.classList.add('slot-conflict-preview');
         const otherCourse = state.courses.find((c) => c.id === conflictOtherCourse.courseId);
@@ -802,7 +973,12 @@ function renderCourseCalendarGrid() {
           </div>
         `;
       } else {
-        td.innerHTML = `<div class="empty-slot-placeholder">+ Asignar</div>`;
+        if (selectedReq) {
+          td.classList.add('slot-paint-valid');
+          td.innerHTML = `<div class="empty-slot-placeholder paint-valid-label">+ ${escapeHtml(selectedReq.shortCode || 'Asignar')}</div>`;
+        } else {
+          td.innerHTML = `<div class="empty-slot-placeholder">+ Asignar</div>`;
+        }
       }
 
       td.addEventListener('click', () => {
@@ -878,6 +1054,7 @@ function handleCourseCellClick(courseId, dayIndex, periodId) {
   if (ui.selectedPaletteReqId === 'ERASER') {
     if (removeSlotAssignment(courseId, dayIndex, periodId)) {
       renderAll();
+      showToast('Bloque vaciado.', 'info', { undoable: true });
     }
     return;
   }
@@ -947,16 +1124,25 @@ function handleCourseCellClick(courseId, dayIndex, periodId) {
   }
 
   if (ui.selectedPaletteReqId) {
+    const activeReqId = ui.selectedPaletteReqId;
     const ok = assignRequirementToSlot(
       courseId,
       dayIndex,
       periodId,
-      ui.selectedPaletteReqId,
+      activeReqId,
       false,
       ui.selectedPaletteTeacherId || null,
       ui.selectedPaletteCoMode === 'SOLO' ? null : undefined
     );
-    if (ok) renderAll();
+    if (ok) {
+      const reqObj = state.requirements.find((r) => r.id === activeReqId);
+      if (reqObj && getAssignedHoursForRequirement(reqObj.id) >= Number(reqObj.hoursPerWeek || 0)) {
+        ui.selectedPaletteReqId = null;
+        ui.selectedPaletteTeacherId = null;
+        showToast(`✅ ${reqObj.subject} completó sus ${reqObj.hoursPerWeek}h en este curso.`, 'success');
+      }
+      renderAll();
+    }
     return;
   }
 
@@ -1160,6 +1346,23 @@ function openQuickAssignModal(courseId, dayIndex, periodId) {
 
   document.getElementById('btnModalClearCell').classList.toggle('hidden', !currentAssignment);
 
+  const btnGoCourse = document.getElementById('btnModalGoToCourse');
+  if (btnGoCourse) {
+    const showJump = getActiveTabId() !== 'tab-calendario' && Boolean(course);
+    btnGoCourse.classList.toggle('hidden', !showJump);
+    if (showJump) {
+      btnGoCourse.textContent = `🏫 Ir a ${course.short || course.name}`;
+      btnGoCourse.onclick = () => {
+        closeQuickAssignModal();
+        ui.activeCourseId = course.id;
+        switchTab('tab-calendario');
+        renderAll();
+      };
+    }
+  }
+
+  const nextDoublePeriod = getNextAvailableClassPeriod(courseId, dayIndex, periodId);
+
   courseReqs.forEach((req) => {
     const teacher = state.teachers.find((t) => t.id === req.teacherId);
     if (!teacher) return;
@@ -1251,7 +1454,51 @@ function openQuickAssignModal(courseId, dayIndex, periodId) {
         }
       });
 
-      listEl.appendChild(btn);
+      const canQuickDouble =
+        !disabled &&
+        Boolean(nextDoublePeriod) &&
+        !findTeacherConflict(teacher.id, dayIndex, nextDoublePeriod.id, courseId) &&
+        !isTeacherUnavailable(teacher.id, dayIndex, nextDoublePeriod.id) &&
+        !wouldExceedTeacherClassHoursLimit(teacher.id, currentKey, 2).exceeded &&
+        (!activeCo ||
+          (!findTeacherConflict(activeCo.id, dayIndex, nextDoublePeriod.id, courseId) &&
+            !isTeacherUnavailable(activeCo.id, dayIndex, nextDoublePeriod.id) &&
+            !wouldExceedTeacherClassHoursLimit(activeCo.id, currentKey, 2).exceeded));
+
+      if (canQuickDouble) {
+        const rowWrap = document.createElement('div');
+        rowWrap.className = 'modal-option-row';
+        rowWrap.appendChild(btn);
+
+        const doubleBtn = document.createElement('button');
+        doubleBtn.type = 'button';
+        doubleBtn.className = 'btn btn-primary btn-xs modal-option-double-btn';
+        doubleBtn.title = `Asignar doble bloque de 90 min (incluye ${nextDoublePeriod.label})`;
+        doubleBtn.textContent = '⚡ 90m';
+        doubleBtn.addEventListener('click', () => {
+          const ok1 = assignRequirementToSlot(courseId, dayIndex, periodId, req.id, false, teacher.id, activeCo ? activeCo.id : null);
+          if (ok1) {
+            const ok2 = assignRequirementToSlot(
+              courseId,
+              dayIndex,
+              nextDoublePeriod.id,
+              req.id,
+              false,
+              teacher.id,
+              activeCo ? activeCo.id : null
+            );
+            if (ok2) {
+              showToast(`⚡ Doble bloque de 90 min asignado (${req.shortCode || req.subject}).`, 'success');
+            }
+            closeQuickAssignModal();
+            renderAll();
+          }
+        });
+        rowWrap.appendChild(doubleBtn);
+        listEl.appendChild(rowWrap);
+      } else {
+        listEl.appendChild(btn);
+      }
     });
   });
 
@@ -1425,6 +1672,20 @@ function renderSingleDayPanoramaTable(container, dayIndex) {
               : 'dimmed-slot';
         }
 
+        const pLeaveCov =
+          typeof getActiveLeaveCoverageForSlot === 'function'
+            ? getActiveLeaveCoverageForSlot(a.teacherId, dayIndex, period.id, course.id)
+            : null;
+        const pLeaveHtml = pLeaveCov
+          ? pLeaveCov.substitute
+            ? `<div class="block-leave-badge covered" style="margin-top:3px;">🏥 Reemp: ${escapeHtml(
+                pLeaveCov.substitute.type === 'external'
+                  ? pLeaveCov.substitute.name
+                  : pLeaveCov.substitute.initials || pLeaveCov.substitute.name
+              )}</div>`
+            : `<div class="block-leave-badge pending" style="margin-top:3px;">🏥 Licencia</div>`
+          : '';
+
         html += `
           <td>
             <div class="panorama-cell-card ${highlightClass} ${isDuplicated ? 'sabana-cell-conflict' : ''}"
@@ -1445,6 +1706,7 @@ function renderSingleDayPanoramaTable(container, dayIndex) {
                     )}</div>`
                   : ''
               }
+              ${pLeaveHtml}
             </div>
           </td>
         `;
@@ -1655,6 +1917,43 @@ function renderTeacherViewTab() {
     <span class="stat-pill">⏱️ Contrato: <strong>${contractChrono}h cron.</strong></span>
     <span class="stat-pill ${gapInfo.totalGaps > 0 ? 'stat-pill-warn' : 'stat-pill-ok'}" title="Bloques libres intermedios entre la primera y última clase de un mismo día">🪟 Ventanas: <strong>${gapInfo.totalGaps}</strong></span>
   `;
+
+  // Banner de licencia activa/programada para este docente en Horario por Profesor
+  const teacherLeaveBanner = document.getElementById('teacherActiveLeaveBanner');
+  if (teacherLeaveBanner) {
+    const teacherLeaves =
+      typeof getActiveOrUpcomingLeaves === 'function'
+        ? getActiveOrUpcomingLeaves().filter((lv) => lv.teacherId === teacher.id)
+        : [];
+    if (teacherLeaves.length > 0) {
+      const lv = teacherLeaves[0];
+      const todayStr = getTodayLocalDateStr();
+      const isNow = lv.startDate <= todayStr && lv.endDate >= todayStr;
+      const daysWord = lv.daysCount === 1 ? '1 día' : `${lv.daysCount} días`;
+      teacherLeaveBanner.innerHTML = `
+        <div>
+          🏥 <strong>${isNow ? 'Licencia activa' : 'Licencia programada'}:</strong> del
+          <strong>${escapeHtml(formatShortDateEs(lv.startDate))}</strong> al
+          <strong>${escapeHtml(formatShortDateEs(lv.endDate))}</strong> (${daysWord}).
+          El horario anual base permanece intacto.
+        </div>
+        <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-xs js-manage-t-leave" data-lvid="${lv.id}">✏️ Gestionar reemplazo</button>
+          <button type="button" class="btn btn-danger-outline btn-xs js-end-t-leave" data-lvid="${lv.id}">✕ Finalizar</button>
+        </div>
+      `;
+      teacherLeaveBanner.classList.remove('hidden');
+      teacherLeaveBanner.querySelector('.js-manage-t-leave')?.addEventListener('click', () => {
+        openFreeTeachersModal({ editLeaveId: lv.id });
+      });
+      teacherLeaveBanner.querySelector('.js-end-t-leave')?.addEventListener('click', () => {
+        deleteLeaveById(lv.id);
+      });
+    } else {
+      teacherLeaveBanner.innerHTML = '';
+      teacherLeaveBanner.classList.add('hidden');
+    }
+  }
 
   // Barra interactiva con desglose actual del profesor + Asignador Rápido a cualquier Curso/Ramo
   const coursesBar = document.getElementById('teacherCoursesSummaryBar');
@@ -1893,16 +2192,34 @@ function renderTeacherViewTab() {
             ? `<div class="block-coteacher">🤝 Apoyo SEP con ${escapeHtml(partnerTeacher.initials)}</div>`
             : `<div class="block-coteacher">🤝 + ${escapeHtml(partnerTeacher.initials)} (SEP)</div>`
           : '';
+        const tLeaveCov =
+          firstSlot && typeof getActiveLeaveCoverageForSlot === 'function'
+            ? getActiveLeaveCoverageForSlot(teacher.id, day.index, period.id, firstSlot.courseId)
+            : null;
+        const tLeaveBadge = tLeaveCov
+          ? tLeaveCov.substitute
+            ? `<div class="block-leave-badge covered">🏥 Reemp: ${escapeHtml(
+                tLeaveCov.substitute.type === 'external'
+                  ? tLeaveCov.substitute.name
+                  : tLeaveCov.substitute.initials || tLeaveCov.substitute.name
+              )} (${escapeHtml(tLeaveCov.shortDate)})</div>`
+            : `<div class="block-leave-badge pending">🏥 Licencia (${escapeHtml(tLeaveCov.shortDate)})</div>`
+          : '';
         td.innerHTML = `
-          <div class="assigned-block" style="border-left-color:${teacher.color}; background:${bg};" title="Haz clic para abrir el curso ${escapeHtml(coursesNames)}">
+          <div class="assigned-block ${tLeaveCov ? 'has-active-leave' : ''}" style="border-left-color:${teacher.color}; background:${bg};" title="Haz clic para editar este bloque o ir a ${escapeHtml(coursesNames)}">
             ${
-              slots.length === 1 && !isCoTeacherRole
-                ? `<button type="button" class="block-remove-btn no-print" title="Quitar este bloque de ${escapeHtml(coursesNames)}">✕</button>`
+              slots.length === 1
+                ? `<button type="button" class="block-remove-btn no-print" title="${
+                    isCoTeacherRole
+                      ? `Quitar co-docencia de ${escapeHtml(teacher.name)} en ${escapeHtml(coursesNames)}`
+                      : `Quitar este bloque de ${escapeHtml(coursesNames)}`
+                  }">✕</button>`
                 : ''
             }
             <div class="block-subject">${escapeHtml(firstSubj)}</div>
             <div class="block-teacher">🏫 Curso: <strong>${escapeHtml(coursesNames)}</strong></div>
             ${partnerNote}
+            ${tLeaveBadge}
           </div>
         `;
 
@@ -1910,8 +2227,20 @@ function renderTeacherViewTab() {
         if (rmBtn && firstSlot) {
           rmBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            removeSlotAssignment(firstSlot.courseId, day.index, period.id);
-            renderAll();
+            if (isCoTeacherRole) {
+              pushUndoSnapshot();
+              const k = slotKey(firstSlot.courseId, day.index, period.id);
+              if (state.assignments[k]) {
+                state.assignments[k].coTeacherId = null;
+                syncRequirementsFromAssignments(firstSlot.courseId);
+                saveState();
+                renderAll();
+                showToast(`Co-docencia de ${teacher.initials} retirada del bloque.`, 'info', { undoable: true });
+              }
+            } else if (removeSlotAssignment(firstSlot.courseId, day.index, period.id)) {
+              renderAll();
+              showToast('Bloque quitado del horario.', 'info', { undoable: true });
+            }
           });
         }
       } else if (unavailable) {
@@ -2006,11 +2335,9 @@ function renderTeacherViewTab() {
           return;
         }
 
-        // Si hace clic en un bloque ya asignado, ir al horario de ese curso
+        // Si hace clic en un bloque ya asignado, abrir el editor contextual del bloque (sin sacar al usuario de esta vista)
         if (slots.length > 0) {
-          ui.activeCourseId = slots[0].courseId;
-          switchTab('tab-calendario');
-          renderAll();
+          openQuickAssignModal(slots[0].courseId, day.index, period.id);
         }
       });
 
@@ -2089,9 +2416,49 @@ function populateTeacherSlotModalSubjects() {
       dualNotice.classList.add('hidden');
     }
   };
-  subjSel.onchange = updateNotice;
+  subjSel.onchange = () => {
+    updateNotice();
+    updateTeacherSlotDoubleBlockUI();
+  };
   updateNotice();
+  updateTeacherSlotDoubleBlockUI();
   if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
+}
+
+function updateTeacherSlotDoubleBlockUI() {
+  const row = document.getElementById('teacherSlotDoubleBlockRow');
+  const chk = document.getElementById('teacherSlotDoubleBlock');
+  const lbl = document.getElementById('teacherSlotDoubleBlockLabel');
+  if (!row || !chk || !lbl || !ui.teacherViewModalSlot) return;
+
+  const { teacherId, dayIndex, periodId } = ui.teacherViewModalSlot;
+  const courseId = document.getElementById('teacherSlotCourseSelect')?.value || '';
+  if (!courseId || !teacherId) {
+    row.classList.add('hidden');
+    chk.checked = false;
+    return;
+  }
+
+  const nextPeriod = getNextAvailableClassPeriod(courseId, dayIndex, periodId);
+  if (!nextPeriod) {
+    row.classList.add('hidden');
+    chk.checked = false;
+    return;
+  }
+
+  const teacherBusyNext =
+    findTeacherConflict(teacherId, dayIndex, nextPeriod.id, courseId) ||
+    isTeacherUnavailable(teacherId, dayIndex, nextPeriod.id) ||
+    wouldExceedTeacherClassHoursLimit(teacherId, null, 2).exceeded;
+
+  if (teacherBusyNext) {
+    row.classList.add('hidden');
+    chk.checked = false;
+    return;
+  }
+
+  lbl.textContent = `⚡ Asignar también en el bloque siguiente (${nextPeriod.label}: ${nextPeriod.start}-${nextPeriod.end} · 90 min)`;
+  row.classList.remove('hidden');
 }
 
 function openTeacherSlotAssignModal(teacherId, dayIndex, periodId) {
@@ -2432,6 +2799,7 @@ function renderTeachersManagementTab() {
       document.getElementById('teacherColorInput').value = t.color;
       const tfModal = document.getElementById('teacherFormModal');
       if (tfModal) tfModal.classList.remove('hidden');
+      if (typeof updateTeacherFormLiveRatioPreview === 'function') updateTeacherFormLiveRatioPreview();
     });
 
     tr.querySelector('.btn-del-t').addEventListener('click', async () => {
@@ -2872,7 +3240,19 @@ function renderCoursesManagementTab() {
       document.getElementById('requirementForm').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
 
-    tr.querySelector('.btn-del-req').addEventListener('click', () => {
+    tr.querySelector('.btn-del-req').addEventListener('click', async () => {
+      const okDel = await askConfirmSwal({
+        title: `¿Quitar "${r.subject}" de ${selectedCourse ? selectedCourse.name : 'este curso'}?`,
+        html:
+          assigned > 0
+            ? `Se quitará la asignatura del plan y se liberarán sus <strong>${assigned} bloque(s)</strong> asignados en el horario.`
+            : `Se quitará la asignatura <strong>${escapeHtml(r.subject)}</strong> del plan de estudio.`,
+        icon: 'warning',
+        confirmText: '🗑️ Sí, quitar asignatura',
+        cancelText: 'Cancelar',
+        danger: true
+      });
+      if (!okDel) return;
       pushUndoSnapshot();
       state.requirements = state.requirements.filter((x) => x.id !== r.id);
       for (const k in state.assignments) {
@@ -2880,6 +3260,7 @@ function renderCoursesManagementTab() {
       }
       saveState();
       renderAll();
+      showToast(`Asignatura "${r.subject}" eliminada del curso.`, 'info', { undoable: true });
     });
 
     reqTbody.appendChild(tr);
@@ -2984,6 +3365,35 @@ function switchTab(tabId) {
   });
 }
 
+function updateTeacherFormLiveRatioPreview() {
+  const el = document.getElementById('teacherFormLiveRatioPreview');
+  if (!el) return;
+  const maxH = Math.max(0, Number(document.getElementById('teacherMaxHoursInput')?.value || 0));
+  const otherH = Math.max(0, Number(document.getElementById('teacherOtherLectivasInput')?.value || 0));
+  const sepH = Math.max(0, Number(document.getElementById('teacherSepHoursInput')?.value || 0));
+  const contract = Math.max(1, Number(document.getElementById('teacherContractChronoInput')?.value || 38));
+
+  const totalPedag = maxH + otherH + sepH;
+  const aulaChrono = (totalPedag * 45) / 60;
+  const nonTeachingChrono = Math.max(0, contract - aulaChrono);
+  const pctAula = Math.round((aulaChrono / contract) * 100);
+  const pctNoLect = Math.max(0, 100 - pctAula);
+  const exceeds65 = pctAula > 66;
+
+  el.className = `live-ratio-preview ${exceeds65 ? 'over' : 'ok'}`;
+  el.innerHTML = `
+    <div class="live-ratio-top">
+      <span>⚖️ Cálculo 65/35 en vivo: <strong>${totalPedag} bloques</strong> = <strong>${aulaChrono.toFixed(1)}h cron. aula</strong></span>
+      <span class="badge-pill ${exceeds65 ? 'badge-danger' : 'badge-ok'}">
+        ${exceeds65 ? `🔴 ${pctAula}% aula (sobre 65%)` : `✅ ${pctAula}% aula / ${pctNoLect}% no lect.`}
+      </span>
+    </div>
+    <div class="live-ratio-sub">
+      No lectivas disponibles: <strong>${nonTeachingChrono.toFixed(1)}h cronológicas</strong> de un contrato de ${contract}h.
+    </div>
+  `;
+}
+
 function resetTeacherForm() {
   document.getElementById('teacherFormTitle').textContent = 'Agregar Nuevo Profesor(a)';
   document.getElementById('teacherIdInput').value = '';
@@ -2999,6 +3409,7 @@ function resetTeacherForm() {
   document.getElementById('teacherSepDetailInput').value = '';
   const nonTeachEl = document.getElementById('teacherNonTeachingInput');
   if (nonTeachEl) nonTeachEl.value = '';
+  updateTeacherFormLiveRatioPreview();
   const tfModal = document.getElementById('teacherFormModal');
   if (tfModal) tfModal.classList.add('hidden');
 }
@@ -3029,7 +3440,7 @@ async function applyOfficial2027Preset(autoFillAfter = true) {
   const proceed = await askConfirmSwal({
     title: 'Cargar Horario Oficial 2027 (Bloques de 90 min)',
     html: autoFillAfter
-      ? 'Se fijarán los Talleres en <strong>11:55–13:25 (1º a 4º)</strong> y <strong>14:10–15:40 (5º a 8º)</strong>, dejando <strong>1º a 4º en 38/38 bloques</strong>, las <strong>34h máximas de Fabián y Manuel</strong> ubicadas en bloques dobles de 90 min con <strong>0 topones</strong>, y en blanco los bloques pendientes de directiva en 5º a 8º.'
+      ? 'Se fijarán los Talleres en <strong>11:55–13:25 (1º a 4º)</strong> y <strong>14:10–15:40 (5º a 8º)</strong>, dejando <strong>1º a 4º en 38/38 bloques</strong> y las asignaturas distribuidas en bloques dobles de 90 min con <strong>0 topones</strong>.'
       : 'Se vaciará el tablero actual y se cargará la <strong>Nómina y Carga Oficial 2027</strong> con el calendario en blanco (0/38 bloques).',
     icon: 'question',
     confirmText: '🚀 Sí, aplicar horario oficial',
@@ -3075,33 +3486,122 @@ async function applyOfficial2027Preset(autoFillAfter = true) {
 }
 
 /* --------------------------------------------------------------------------
-   BUSCADOR DE REEMPLAZOS (PROFESORES LIBRES) Y COMPARTIR POR WHATSAPP
+   BUSCADOR DE REEMPLAZOS, LICENCIAS POR X DÍAS Y COMPARTIR POR WHATSAPP
    -------------------------------------------------------------------------- */
+function updateActiveLeavesBadges() {
+  const activeCount = typeof getActiveOrUpcomingLeaves === 'function' ? getActiveOrUpcomingLeaves().length : 0;
+  ['activeLeavesBadgeCourse', 'activeLeavesBadgePanorama', 'activeLeavesBadgeTeacher'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (activeCount > 0) {
+      el.textContent = `${activeCount} lic.`;
+      el.classList.remove('hidden');
+    } else {
+      el.textContent = '';
+      el.classList.add('hidden');
+    }
+  });
+  const tabCountEl = document.getElementById('activeLeavesTabCount');
+  if (tabCountEl) tabCountEl.textContent = String(activeCount);
+}
+
 function setReplacementModalMode(mode) {
-  ui.replacementMode = mode === 'SLOT' ? 'SLOT' : 'LEAVE';
+  const validModes = ['LEAVE', 'ACTIVE', 'SLOT'];
+  ui.replacementMode = validModes.includes(mode) ? mode : 'LEAVE';
   const leavePanel = document.getElementById('replacementLeavePanel');
+  const activePanel = document.getElementById('replacementActivePanel');
   const slotPanel = document.getElementById('replacementSlotPanel');
+  const saveBtn = document.getElementById('btnSaveLeavePlan');
   const copyBtn = document.getElementById('btnCopyLeavePlanWhatsApp');
   if (leavePanel) leavePanel.classList.toggle('hidden', ui.replacementMode !== 'LEAVE');
+  if (activePanel) activePanel.classList.toggle('hidden', ui.replacementMode !== 'ACTIVE');
   if (slotPanel) slotPanel.classList.toggle('hidden', ui.replacementMode !== 'SLOT');
+  if (saveBtn) saveBtn.classList.toggle('hidden', ui.replacementMode !== 'LEAVE');
   if (copyBtn) copyBtn.classList.toggle('hidden', ui.replacementMode !== 'LEAVE');
 
   document.querySelectorAll('#replacementModeTabs .modal-mode-tab').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.repMode === ui.replacementMode);
   });
 
+  updateActiveLeavesBadges();
   if (ui.replacementMode === 'LEAVE') {
     renderLeaveReplacementPlan();
+  } else if (ui.replacementMode === 'ACTIVE') {
+    renderActiveLeavesList();
   } else {
     renderFreeTeachersResults();
   }
 }
 
-function openFreeTeachersModal() {
+function getLeaveFormParams() {
+  const teacherId = document.getElementById('leaveTeacherSelect')?.value || '';
+  const startDate =
+    document.getElementById('leaveStartDateInput')?.value ||
+    (typeof getDefaultLeaveStartDateStr === 'function' ? getDefaultLeaveStartDateStr() : '2026-12-14');
+  const daysCount = Math.max(1, Math.min(30, parseInt(document.getElementById('leaveDaysCountInput')?.value, 10) || 1));
+  const dayMode = document.getElementById('leaveDayModeSelect')?.value === 'calendar' ? 'calendar' : 'business';
+  return { teacherId, startDate, daysCount, dayMode };
+}
+
+function syncLeavePresetButtonsUI(daysCount) {
+  document.querySelectorAll('#leaveQuickDaysPills .leave-preset-btn').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.days) === Number(daysCount));
+  });
+  const saveBtn = document.getElementById('btnSaveLeavePlan');
+  if (saveBtn) {
+    const label = daysCount === 1 ? '1 día' : `${daysCount} días`;
+    saveBtn.textContent = ui.editingLeaveId
+      ? `💾 Actualizar Licencia (${label})`
+      : `✅ Aplicar Reemplazo por ${label}`;
+  }
+}
+
+function loadLeaveIntoModalForEdit(leaveId) {
+  const lv = (state.leaves || []).find((x) => x.id === leaveId);
+  if (!lv) return;
+  ui.editingLeaveId = lv.id;
+  ui.leaveSelectedSubstitutes = {};
+  const subs = lv.blockSubstitutes || {};
+  Object.keys(subs).forEach((k) => {
+    const entry = subs[k];
+    if (!entry) return;
+    if (entry.type === 'external' && entry.name) {
+      ui.leaveSelectedSubstitutes[k] = `EXT__${entry.name}`;
+    } else if (entry.type === 'teacher' && entry.teacherId) {
+      ui.leaveSelectedSubstitutes[k] = entry.teacherId;
+    }
+  });
+
+  const teacherSel = document.getElementById('leaveTeacherSelect');
+  const startInp = document.getElementById('leaveStartDateInput');
+  const daysInp = document.getElementById('leaveDaysCountInput');
+  const modeSel = document.getElementById('leaveDayModeSelect');
+  const globalInp = document.getElementById('leaveGlobalSubInput');
+  if (teacherSel) teacherSel.value = lv.teacherId;
+  if (startInp) startInp.value = lv.startDate;
+  if (daysInp) daysInp.value = String(lv.daysCount || 3);
+  if (modeSel) modeSel.value = lv.dayMode || 'business';
+  if (globalInp) globalInp.value = lv.globalSubstitute?.type === 'external' ? lv.globalSubstitute.name || '' : '';
+
+  setReplacementModalMode('LEAVE');
+  const modal = document.getElementById('freeTeachersModal');
+  if (modal && typeof refreshAllRichSelects === 'function') refreshAllRichSelects(modal);
+}
+
+function resetLeaveEditorDraft() {
+  ui.editingLeaveId = null;
+  ui.leaveSelectedSubstitutes = {};
+  const globalInp = document.getElementById('leaveGlobalSubInput');
+  if (globalInp) globalInp.value = '';
+}
+
+function openFreeTeachersModal(options = {}) {
   const modal = document.getElementById('freeTeachersModal');
   const daySel = document.getElementById('freeSearchDaySelect');
   const periodSel = document.getElementById('freeSearchPeriodSelect');
   const leaveTeacherSel = document.getElementById('leaveTeacherSelect');
+  const startDateInp = document.getElementById('leaveStartDateInput');
+  const daysCountInp = document.getElementById('leaveDaysCountInput');
   if (!modal) return;
 
   const classPeriods = state.periods.filter((p) => p.type !== 'break');
@@ -3115,6 +3615,13 @@ function openFreeTeachersModal() {
     daySel.value = String(ui.panoramaActiveDay);
   }
 
+  if (startDateInp && !startDateInp.value) {
+    startDateInp.value = typeof getDefaultLeaveStartDateStr === 'function' ? getDefaultLeaveStartDateStr() : '2026-12-14';
+  }
+  if (daysCountInp && !daysCountInp.value) {
+    daysCountInp.value = '3';
+  }
+
   // Poblar selector de profesor con licencia
   if (leaveTeacherSel) {
     const regularTeachers = state.teachers
@@ -3122,7 +3629,9 @@ function openFreeTeachersModal() {
       .sort((a, b) => a.name.localeCompare(b.name));
     const currentVal = leaveTeacherSel.value;
     const defaultTid =
-      (ui.activeViewTeacherId && regularTeachers.some((t) => t.id === ui.activeViewTeacherId) && getActiveTabId() === 'tab-profesor-vista'
+      (options.teacherId && regularTeachers.some((t) => t.id === options.teacherId)
+        ? options.teacherId
+        : ui.activeViewTeacherId && regularTeachers.some((t) => t.id === ui.activeViewTeacherId) && getActiveTabId() === 'tab-profesor-vista'
         ? ui.activeViewTeacherId
         : currentVal && regularTeachers.some((t) => t.id === currentVal)
         ? currentVal
@@ -3139,43 +3648,92 @@ function openFreeTeachersModal() {
   }
 
   if (!ui.leaveSelectedSubstitutes) ui.leaveSelectedSubstitutes = {};
-  setReplacementModalMode(ui.replacementMode || 'LEAVE');
+  if (options.editLeaveId) {
+    loadLeaveIntoModalForEdit(options.editLeaveId);
+  } else {
+    if (options.resetDraft) resetLeaveEditorDraft();
+    setReplacementModalMode(options.mode || ui.replacementMode || 'LEAVE');
+  }
   modal.classList.remove('hidden');
   if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects(modal);
 }
 
-function getSelectedLeaveDays() {
-  const checks = document.querySelectorAll('#leaveDaysPills input[type="checkbox"]:checked');
-  return [...checks].map((c) => Number(c.value)).sort((a, b) => a - b);
-}
-
-function getLeaveUncoveredBlocks(teacherId, dayIndices) {
+/**
+ * Calcula todos los bloques por cubrir de un profesor durante X días reales (startDate + daysCount).
+ */
+function getLeaveUncoveredBlocksByRange(teacherId, startDateStr, daysCount, dayMode = 'business', ignoreLeaveId = null) {
+  const computed = computeLeaveDates(startDateStr, daysCount, dayMode);
   const classPeriods = state.periods.filter((p) => p.type !== 'break');
-  const results = [];
-  dayIndices.forEach((dayIdx) => {
+  const blocks = [];
+
+  computed.schoolDays.forEach((sd) => {
+    const dayIdx = sd.dayIndex;
     classPeriods.forEach((period) => {
       if (isPeriodDisabledOnDay(period, dayIdx)) return;
       const slots = findTeacherAssignmentsAtSlot(teacherId, dayIdx, period.id);
       slots.forEach((a) => {
         const course = state.courses.find((c) => c.id === a.courseId);
+        const targetIsFirstCycle = isFirstCycleCourse(course || a.courseId);
+        const subjCodeUpper = String(a.shortCode || '').trim().toUpperCase();
+        const subjNorm = normalizeTextForMatch(a.subject || '');
         const role = a.teacherId === teacherId ? 'Titular' : 'Co-docente';
         const avail = findAvailableTeachersAtSlot(dayIdx, period.id);
+
         const candidates = avail.free
-          .filter((x) => x.teacher.id !== teacherId)
-          .map((x) => ({
-            ...x,
-            summary: getTeacherWeeklyTargetSummary(x.teacher)
-          }))
+          .filter((x) => {
+            if (x.teacher.id === teacherId) return false;
+            if (isTeacherOnLeaveOnDate(x.teacher.id, sd.dateStr, ignoreLeaveId)) return false;
+            if (isTeacherCoveringAnotherLeaveAtDate(x.teacher.id, sd.dateStr, period.id, ignoreLeaveId)) return false;
+            return true;
+          })
+          .map((x) => {
+            const candT = x.teacher;
+            const isHeadOfCourse = Boolean(course && course.headTeacherId === candT.id);
+            const teachesSameSubj = state.requirements.some(
+              (r) =>
+                (r.teacherId === candT.id || r.coTeacherId === candT.id) &&
+                ((subjCodeUpper && String(r.shortCode || '').trim().toUpperCase() === subjCodeUpper) ||
+                  (subjNorm && normalizeTextForMatch(r.subject || '') === subjNorm))
+            );
+            const teachesSameCycle = state.requirements.some(
+              (r) =>
+                (r.teacherId === candT.id || r.coTeacherId === candT.id) &&
+                isFirstCycleCourse(r.courseId) === targetIsFirstCycle
+            );
+            let affinityRank = 0;
+            let affinityTag = '';
+            if (isHeadOfCourse) {
+              affinityRank = 3;
+              affinityTag = '🏫 Prof. Jefe';
+            } else if (teachesSameSubj) {
+              affinityRank = 2;
+              affinityTag = '⭐ Misma asignatura';
+            } else if (teachesSameCycle) {
+              affinityRank = 1;
+              affinityTag = '📚 Mismo ciclo';
+            }
+            return {
+              ...x,
+              affinityRank,
+              affinityTag,
+              summary: getTeacherWeeklyTargetSummary(candT)
+            };
+          })
           .sort(
             (x, y) =>
+              y.affinityRank - x.affinityRank ||
               y.summary.missing - x.summary.missing ||
               x.assignedCount - y.assignedCount ||
               x.teacher.name.localeCompare(y.teacher.name)
           );
-        results.push({
-          blockKey: `${teacherId}_${dayIdx}_${period.id}_${a.courseId}`,
+
+        blocks.push({
+          blockKey: `${sd.dateStr}__${period.id}__${a.courseId}`,
+          dateStr: sd.dateStr,
+          dateLabel: sd.fullLabel,
+          shortDate: sd.shortDate,
           dayIndex: dayIdx,
-          dayName: DAYS[dayIdx]?.name || '',
+          dayName: sd.dayName,
           period,
           course,
           assignment: a,
@@ -3185,110 +3743,455 @@ function getLeaveUncoveredBlocks(teacherId, dayIndices) {
       });
     });
   });
-  return results;
+
+  return { computed, blocks };
+}
+
+function getLeaveUncoveredBlocks(teacherId, dayIndices) {
+  // Compatibilidad auxiliar si alguna prueba llama con índices simples
+  const today = parseLocalDateYMD(getDefaultLeaveStartDateStr()) || new Date();
+  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const offsetToMon = (monday.getDay() + 6) % 7;
+  monday.setDate(monday.getDate() - offsetToMon);
+  const full = getLeaveUncoveredBlocksByRange(teacherId, formatLocalDateYMD(monday), 5, 'business', ui.editingLeaveId);
+  const set = new Set((dayIndices || []).map(Number));
+  return full.blocks.filter((b) => set.has(b.dayIndex));
+}
+
+function parseSelectedSubstituteValue(rawVal) {
+  const val = String(rawVal || '').trim();
+  if (!val) return null;
+  if (val.startsWith('EXT__')) {
+    const extName = val.slice(5).trim();
+    if (!extName) return null;
+    return { type: 'external', name: extName, initials: extName.slice(0, 3).toUpperCase() };
+  }
+  const t = state.teachers.find((x) => x.id === val);
+  if (!t) return null;
+  return { type: 'teacher', teacherId: t.id, name: t.name, initials: t.initials };
+}
+
+function autoFillLeaveSubstitutesForCurrentRange() {
+  const { teacherId, startDate, daysCount, dayMode } = getLeaveFormParams();
+  if (!teacherId) return;
+  const { blocks } = getLeaveUncoveredBlocksByRange(teacherId, startDate, daysCount, dayMode, ui.editingLeaveId);
+  if (blocks.length === 0) {
+    showToast('No hay bloques por cubrir en los días seleccionados.', 'info');
+    return;
+  }
+
+  if (!ui.leaveSelectedSubstitutes) ui.leaveSelectedSubstitutes = {};
+  const usedAtDatePeriod = {};
+  const addedLoadByTeacher = {};
+  let filled = 0;
+
+  blocks.forEach((b) => {
+    const dpKey = `${b.dateStr}__${b.period.id}`;
+    const existingVal = ui.leaveSelectedSubstitutes[b.blockKey];
+    if (existingVal) {
+      if (!existingVal.startsWith('EXT__')) {
+        if (!usedAtDatePeriod[dpKey]) usedAtDatePeriod[dpKey] = new Set();
+        usedAtDatePeriod[dpKey].add(existingVal);
+        addedLoadByTeacher[existingVal] = (addedLoadByTeacher[existingVal] || 0) + 1;
+      }
+      return;
+    }
+
+    const availableNow = b.candidates.filter(
+      (c) => !(usedAtDatePeriod[dpKey] && usedAtDatePeriod[dpKey].has(c.teacher.id))
+    );
+    if (availableNow.length === 0) return;
+
+    // Equilibrar carga entre los candidatos con mayor afinidad
+    availableNow.sort(
+      (x, y) =>
+        y.affinityRank - x.affinityRank ||
+        (addedLoadByTeacher[x.teacher.id] || 0) - (addedLoadByTeacher[y.teacher.id] || 0) ||
+        y.summary.missing - x.summary.missing ||
+        x.assignedCount - y.assignedCount
+    );
+
+    const pick = availableNow[0].teacher;
+    ui.leaveSelectedSubstitutes[b.blockKey] = pick.id;
+    if (!usedAtDatePeriod[dpKey]) usedAtDatePeriod[dpKey] = new Set();
+    usedAtDatePeriod[dpKey].add(pick.id);
+    addedLoadByTeacher[pick.id] = (addedLoadByTeacher[pick.id] || 0) + 1;
+    filled++;
+  });
+
+  renderLeaveReplacementPlan();
+  if (filled > 0) {
+    showToast(`🪄 Se sugirieron reemplazantes libres para ${filled} bloque(s) sin topones.`, 'success');
+  } else {
+    showToast('Todos los bloques posibles ya tienen reemplazante asignado.', 'info');
+  }
+}
+
+function applyGlobalExternalSubstituteForCurrentRange() {
+  const { teacherId, startDate, daysCount, dayMode } = getLeaveFormParams();
+  const extName = String(document.getElementById('leaveGlobalSubInput')?.value || '').trim();
+  if (!extName) {
+    showToast('Escribe primero el nombre del reemplazante externo (ej. Prof. Carolina Soto).', 'warn');
+    document.getElementById('leaveGlobalSubInput')?.focus();
+    return;
+  }
+  const { blocks } = getLeaveUncoveredBlocksByRange(teacherId, startDate, daysCount, dayMode, ui.editingLeaveId);
+  if (blocks.length === 0) {
+    showToast('No hay bloques por cubrir en el rango de fechas elegido.', 'info');
+    return;
+  }
+  if (!ui.leaveSelectedSubstitutes) ui.leaveSelectedSubstitutes = {};
+  blocks.forEach((b) => {
+    ui.leaveSelectedSubstitutes[b.blockKey] = `EXT__${extName}`;
+  });
+  renderLeaveReplacementPlan();
+  showToast(`👤 "${extName}" asignado(a) a los ${blocks.length} bloques de esta licencia.`, 'success');
+}
+
+function saveCurrentLeavePlan() {
+  const { teacherId, startDate, daysCount, dayMode } = getLeaveFormParams();
+  const teacher = state.teachers.find((t) => t.id === teacherId);
+  if (!teacher) {
+    showToast('Selecciona el docente con licencia.', 'warn');
+    return;
+  }
+
+  const { computed, blocks } = getLeaveUncoveredBlocksByRange(teacherId, startDate, daysCount, dayMode, ui.editingLeaveId);
+  if (computed.schoolDays.length === 0) {
+    showToast('El rango elegido no contiene días de clases (Lunes a Viernes).', 'warn');
+    return;
+  }
+
+  const blockSubstitutes = {};
+  let coveredCount = 0;
+  blocks.forEach((b) => {
+    const rawVal = ui.leaveSelectedSubstitutes ? ui.leaveSelectedSubstitutes[b.blockKey] : '';
+    const parsed = parseSelectedSubstituteValue(rawVal);
+    if (parsed) {
+      blockSubstitutes[b.blockKey] = parsed;
+      coveredCount++;
+    }
+  });
+
+  const globalRaw = String(document.getElementById('leaveGlobalSubInput')?.value || '').trim();
+  const globalSubstitute = globalRaw
+    ? { type: 'external', name: globalRaw, initials: globalRaw.slice(0, 3).toUpperCase() }
+    : null;
+
+  pushUndoSnapshot();
+  if (!Array.isArray(state.leaves)) state.leaves = [];
+
+  const leaveRecord = {
+    id: ui.editingLeaveId || uid('lv'),
+    teacherId: teacher.id,
+    startDate: computed.startDate,
+    endDate: computed.endDate,
+    daysCount: computed.daysCount,
+    dayMode: computed.dayMode,
+    globalSubstitute,
+    blockSubstitutes,
+    totalBlocks: blocks.length,
+    coveredBlocks: coveredCount,
+    createdAt: Date.now()
+  };
+
+  const existingIdx = state.leaves.findIndex((x) => x.id === leaveRecord.id);
+  if (existingIdx !== -1) {
+    state.leaves[existingIdx] = leaveRecord;
+  } else {
+    state.leaves.push(leaveRecord);
+  }
+
+  const wasEditing = Boolean(ui.editingLeaveId);
+  resetLeaveEditorDraft();
+  saveState();
+  renderAll();
+  updateActiveLeavesBadges();
+  setReplacementModalMode('ACTIVE');
+
+  const daysLabel = computed.daysCount === 1 ? '1 día' : `${computed.daysCount} días`;
+  showToast(
+    wasEditing
+      ? `💾 Licencia de ${teacher.name} actualizada (${daysLabel} · ${coveredCount}/${blocks.length} bloques cubiertos).`
+      : `✅ Reemplazo aplicado para ${teacher.name} por ${daysLabel} (${formatShortDateEs(computed.startDate)} al ${formatShortDateEs(
+          computed.endDate
+        )}).`,
+    'success',
+    { undoable: true }
+  );
+}
+
+async function deleteLeaveById(leaveId) {
+  const lv = (state.leaves || []).find((x) => x.id === leaveId);
+  if (!lv) return;
+  const teacher = state.teachers.find((t) => t.id === lv.teacherId);
+  const proceed = await askConfirmSwal({
+    title: '¿Finalizar / quitar esta licencia?',
+    html: `Se quitará el reemplazo temporal de <strong>${escapeHtml(
+      teacher ? teacher.name : 'este docente'
+    )}</strong> (${formatShortDateEs(lv.startDate)} al ${formatShortDateEs(
+      lv.endDate
+    )}) y su horario volverá a mostrarse normal.`,
+    icon: 'question',
+    confirmText: '✅ Sí, finalizar licencia',
+    cancelText: 'Cancelar'
+  });
+  if (!proceed) return;
+
+  pushUndoSnapshot();
+  state.leaves = (state.leaves || []).filter((x) => x.id !== leaveId);
+  if (ui.editingLeaveId === leaveId) resetLeaveEditorDraft();
+  saveState();
+  renderAll();
+  updateActiveLeavesBadges();
+  if (ui.replacementMode === 'ACTIVE') renderActiveLeavesList();
+  showToast('Licencia finalizada y horario restaurado a la normalidad.', 'info', { undoable: true });
+}
+
+function renderActiveLeavesList() {
+  const container = document.getElementById('activeLeavesListContainer');
+  if (!container) return;
+  const allLeaves = getAllLeavesSorted();
+  const todayStr = getTodayLocalDateStr();
+
+  if (allLeaves.length === 0) {
+    container.innerHTML = `
+      <div class="helper-text" style="padding:1.4rem; text-align:center; background:#f8fafc; border-radius:10px; border:1px dashed #cbd5e1;">
+        <div style="font-weight:700; color:#334155; margin-bottom:0.35rem;">📋 No hay licencias registradas en este año escolar.</div>
+        <div style="font-size:0.8rem; margin-bottom:0.75rem;">Usa la pestaña <strong>🏥 Licencia por X días</strong> para planificar y aplicar un reemplazo temporal sin modificar el horario base.</div>
+        <button type="button" class="btn btn-primary btn-xs js-new-leave-cta">+ Registrar nueva licencia</button>
+      </div>
+    `;
+    container.querySelector('.js-new-leave-cta')?.addEventListener('click', () => {
+      resetLeaveEditorDraft();
+      setReplacementModalMode('LEAVE');
+    });
+    return;
+  }
+
+  container.innerHTML = allLeaves
+    .map((lv) => {
+      const teacher = state.teachers.find((t) => t.id === lv.teacherId);
+      const { computed, blocks } = getLeaveUncoveredBlocksByRange(
+        lv.teacherId,
+        lv.startDate,
+        lv.daysCount,
+        lv.dayMode,
+        lv.id
+      );
+      const subs = lv.blockSubstitutes || {};
+      const covered = blocks.filter((b) => Boolean(subs[b.blockKey] || lv.globalSubstitute)).length;
+      const isNow = lv.startDate <= todayStr && lv.endDate >= todayStr;
+      const isPast = lv.endDate < todayStr;
+      const statusBadge = isNow
+        ? `<span class="badge-pill badge-ok">🟢 Activa hoy</span>`
+        : isPast
+        ? `<span class="badge-pill">⚪ Finalizada</span>`
+        : `<span class="badge-pill badge-info">🗓️ Programada</span>`;
+      const modeText = lv.dayMode === 'calendar' ? 'corridos' : 'de clases';
+
+      // Resumir quiénes reemplazan
+      const subNames = new Set();
+      blocks.forEach((b) => {
+        const s = subs[b.blockKey] || lv.globalSubstitute;
+        if (s && s.name) subNames.add(s.type === 'external' ? `👤 ${s.name}` : s.initials || s.name.split(' ')[0]);
+      });
+      const subsSummary =
+        subNames.size > 0
+          ? `Reemplazan: <strong>${escapeHtml([...subNames].slice(0, 5).join(', '))}${subNames.size > 5 ? '…' : ''}</strong>`
+          : `<span style="color:#b45309;">⚠️ Sin reemplazantes asignados aún</span>`;
+
+      return `
+        <div class="active-leave-card ${isPast ? 'is-past' : ''}">
+          <div class="active-leave-main">
+            <span class="teacher-initials-badge" style="background:${teacher ? teacher.color : '#64748b'}; min-width:32px; height:26px;">
+              ${teacher ? escapeHtml(teacher.initials) : '?'}
+            </span>
+            <div class="active-leave-info">
+              <div class="active-leave-title-row">
+                <strong>${teacher ? escapeHtml(teacher.name) : 'Docente'}</strong>
+                ${statusBadge}
+                <span class="badge-pill ${covered === blocks.length && blocks.length > 0 ? 'badge-ok' : 'badge-warn'}">
+                  ${covered}/${blocks.length} bloques cubiertos
+                </span>
+              </div>
+              <div class="active-leave-meta">
+                📅 Del <strong>${escapeHtml(formatShortDateEs(lv.startDate))}</strong> al <strong>${escapeHtml(
+        formatShortDateEs(lv.endDate)
+      )}</strong> · <strong>${lv.daysCount} día${lv.daysCount === 1 ? '' : 's'} ${modeText}</strong> (${computed.schoolDays.length} jornadas escolares)
+              </div>
+              <div class="active-leave-subs">${subsSummary}</div>
+            </div>
+          </div>
+          <div class="active-leave-actions">
+            <button type="button" class="btn btn-outline btn-xs js-edit-leave" data-lvid="${lv.id}" title="Editar fechas o reemplazantes">✏️ Editar</button>
+            <button type="button" class="btn btn-outline btn-xs js-wa-leave" data-lvid="${lv.id}" title="Copiar plan por WhatsApp">💬</button>
+            <button type="button" class="btn btn-danger-outline btn-xs js-del-leave" data-lvid="${lv.id}" title="Finalizar o quitar licencia">🗑️</button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  container.querySelectorAll('.js-edit-leave').forEach((btn) => {
+    btn.addEventListener('click', () => loadLeaveIntoModalForEdit(btn.dataset.lvid));
+  });
+  container.querySelectorAll('.js-wa-leave').forEach((btn) => {
+    btn.addEventListener('click', () => copyLeaveReplacementPlanWhatsApp(btn.dataset.lvid));
+  });
+  container.querySelectorAll('.js-del-leave').forEach((btn) => {
+    btn.addEventListener('click', () => deleteLeaveById(btn.dataset.lvid));
+  });
 }
 
 function renderLeaveReplacementPlan() {
   const container = document.getElementById('leaveReplacementResults');
   const summaryEl = document.getElementById('leaveReplacementSummary');
-  const teacherId = document.getElementById('leaveTeacherSelect')?.value || '';
+  const editingNoticeEl = document.getElementById('leaveEditingNotice');
   if (!container) return;
 
-  const teacher = state.teachers.find((t) => t.id === teacherId);
-  const selectedDays = getSelectedLeaveDays();
+  const { teacherId, startDate, daysCount, dayMode } = getLeaveFormParams();
+  syncLeavePresetButtonsUI(daysCount);
 
+  if (editingNoticeEl) {
+    if (ui.editingLeaveId) {
+      editingNoticeEl.innerHTML = `
+        <span>✏️ <strong>Editando licencia existente</strong> — ajusta la cantidad de días o reemplazantes y presiona <strong>Actualizar</strong>.</span>
+        <button type="button" class="btn btn-outline btn-xs js-cancel-leave-edit">Nueva licencia</button>
+      `;
+      editingNoticeEl.classList.remove('hidden');
+      editingNoticeEl.querySelector('.js-cancel-leave-edit')?.addEventListener('click', () => {
+        resetLeaveEditorDraft();
+        renderLeaveReplacementPlan();
+      });
+    } else {
+      editingNoticeEl.classList.add('hidden');
+    }
+  }
+
+  const teacher = state.teachers.find((t) => t.id === teacherId);
   if (!teacher) {
     if (summaryEl) summaryEl.classList.add('hidden');
     container.innerHTML = `<div class="helper-text" style="padding:1rem; text-align:center;">Selecciona un docente para ver sus bloques a cubrir.</div>`;
     return;
   }
 
-  if (selectedDays.length === 0) {
-    if (summaryEl) summaryEl.classList.add('hidden');
-    container.innerHTML = `<div class="helper-text" style="padding:1rem; text-align:center;">Marca al menos un día de licencia arriba.</div>`;
+  const { computed, blocks } = getLeaveUncoveredBlocksByRange(teacherId, startDate, daysCount, dayMode, ui.editingLeaveId);
+  const rangeLabel = `${formatShortDateEs(computed.startDate)} al ${formatShortDateEs(computed.endDate)}`;
+  const daysWord = computed.daysCount === 1 ? '1 día' : `${computed.daysCount} días`;
+  const modeWord = computed.dayMode === 'calendar' ? 'corridos' : 'de clases';
+
+  if (computed.schoolDays.length === 0) {
+    if (summaryEl) {
+      summaryEl.className = 'leave-summary-bar warn';
+      summaryEl.innerHTML = `⚠️ El período del <strong>${escapeHtml(rangeLabel)}</strong> cae solo en fin de semana (sin días de clases).`;
+      summaryEl.classList.remove('hidden');
+    }
+    container.innerHTML = `<div class="helper-text" style="padding:1rem; text-align:center;">Elige una fecha hábil o aumenta la cantidad de días.</div>`;
     return;
   }
-
-  const blocks = getLeaveUncoveredBlocks(teacherId, selectedDays);
-  const daysText = selectedDays.map((d) => DAYS[d]?.name || '').join(', ');
 
   if (blocks.length === 0) {
     if (summaryEl) {
       summaryEl.className = 'leave-summary-bar ok';
-      summaryEl.innerHTML = `✅ <strong>${escapeHtml(teacher.name)}</strong> no tiene clases asignadas en: ${escapeHtml(daysText)}.`;
+      summaryEl.innerHTML = `✅ <strong>${escapeHtml(teacher.name)}</strong> no tiene clases asignadas del <strong>${escapeHtml(
+        rangeLabel
+      )}</strong> (${daysWord} ${modeWord}).`;
       summaryEl.classList.remove('hidden');
     }
-    container.innerHTML = `<div class="helper-text" style="padding:1rem; text-align:center;">No hay bloques por cubrir en los días seleccionados.</div>`;
+    container.innerHTML = `<div class="helper-text" style="padding:1rem; text-align:center;">No hay bloques por cubrir en estas fechas.</div>`;
     return;
   }
 
-  const noSubCount = blocks.filter((b) => b.candidates.length === 0).length;
+  if (!ui.leaveSelectedSubstitutes) ui.leaveSelectedSubstitutes = {};
+  const coveredCount = blocks.filter((b) => Boolean(ui.leaveSelectedSubstitutes[b.blockKey])).length;
+  const noSubCount = blocks.filter((b) => b.candidates.length === 0 && !ui.leaveSelectedSubstitutes[b.blockKey]).length;
+
   if (summaryEl) {
-    summaryEl.className = `leave-summary-bar ${noSubCount > 0 ? 'warn' : 'info'}`;
+    summaryEl.className = `leave-summary-bar ${noSubCount > 0 ? 'warn' : coveredCount === blocks.length ? 'ok' : 'info'}`;
     summaryEl.innerHTML = `
       <div>
-        🏥 <strong>${escapeHtml(teacher.name)}</strong> tiene <strong>${blocks.length} bloque(s)</strong> por cubrir (${escapeHtml(daysText)})
-        ${noSubCount > 0 ? ` · <span style="color:#b91c1c; font-weight:700;">⚠️ ${noSubCount} bloque(s) sin docentes libres</span>` : ' · ✅ Todos tienen opciones libres'}
+        🏥 <strong>${escapeHtml(teacher.name)}</strong> · <strong>${daysWord} ${modeWord}</strong> (<strong>${escapeHtml(
+      rangeLabel
+    )}</strong> · ${computed.schoolDays.length} jornada${computed.schoolDays.length === 1 ? '' : 's'})
+        · <strong>${coveredCount}/${blocks.length} bloques cubiertos</strong>
+        ${
+          noSubCount > 0
+            ? ` · <span style="color:#b91c1c; font-weight:700;">⚠️ ${noSubCount} sin docente interno libre (puedes asignar externo)</span>`
+            : coveredCount === blocks.length
+            ? ' · ✅ Cobertura completa'
+            : ''
+        }
       </div>
     `;
     summaryEl.classList.remove('hidden');
   }
 
-  // Agrupar por día
-  const byDay = new Map();
+  // Agrupar por fecha exacta (YYYY-MM-DD)
+  const byDate = new Map();
   blocks.forEach((b) => {
-    if (!byDay.has(b.dayIndex)) byDay.set(b.dayIndex, []);
-    byDay.get(b.dayIndex).push(b);
+    if (!byDate.has(b.dateStr)) byDate.set(b.dateStr, { label: b.dateLabel, dayIndex: b.dayIndex, items: [] });
+    byDate.get(b.dateStr).items.push(b);
   });
 
-  if (!ui.leaveSelectedSubstitutes) ui.leaveSelectedSubstitutes = {};
-
   let html = '';
-  byDay.forEach((dayBlocks, dayIdx) => {
-    const dayName = DAYS[dayIdx]?.name || '';
+  byDate.forEach((group) => {
+    const dayCovered = group.items.filter((b) => Boolean(ui.leaveSelectedSubstitutes[b.blockKey])).length;
     html += `<div class="leave-day-group">
       <div class="leave-day-header">
-        <span>📅 ${escapeHtml(dayName)}</span>
-        <small>${dayBlocks.length} bloque(s) a cubrir</small>
+        <span>📅 ${escapeHtml(group.label)}</span>
+        <small>${dayCovered}/${group.items.length} cubierto(s)</small>
       </div>
       <div class="leave-day-rows">`;
 
-    dayBlocks.forEach((b) => {
-      const chosenId = ui.leaveSelectedSubstitutes[b.blockKey] || '';
-      const timeStr = dayIdx === 4 && b.period.friStart ? `${b.period.friStart}-${b.period.friEnd}` : `${b.period.start}-${b.period.end}`;
+    group.items.forEach((b) => {
+      const chosenRaw = ui.leaveSelectedSubstitutes[b.blockKey] || '';
+      const isExternalChosen = chosenRaw.startsWith('EXT__');
+      const extLabel = isExternalChosen ? chosenRaw.slice(5) : '';
+      const timeStr =
+        b.dayIndex === 4 && b.period.friStart ? `${b.period.friStart}-${b.period.friEnd}` : `${b.period.start}-${b.period.end}`;
       const courseLabel = b.course ? b.course.name : 'Curso';
+
       const topChips = b.candidates
         .slice(0, 4)
-        .map(({ teacher: cand, summary }) => {
-          const isPicked = chosenId === cand.id;
-          const subTag = summary.missing > 0 ? `Faltan ${summary.missing}h` : `${summary.assigned}h`;
-          return `<button type="button" class="leave-cand-chip ${isPicked ? 'picked' : ''}" data-bkey="${escapeHtml(
-            b.blockKey
-          )}" data-cid="${cand.id}" title="Elegir a ${escapeHtml(cand.name)} como reemplazante (${subTag})">
+        .map(({ teacher: cand, summary, affinityTag }) => {
+          const isPicked = chosenRaw === cand.id;
+          const subTag = affinityTag || (summary.missing > 0 ? `Faltan ${summary.missing}h` : `${summary.assigned}h`);
+          return `<button type="button" class="leave-cand-chip ${isPicked ? 'picked' : ''} ${
+            affinityTag ? 'has-affinity' : ''
+          }" data-bkey="${escapeHtml(b.blockKey)}" data-cid="${cand.id}" title="Elegir a ${escapeHtml(
+            cand.name
+          )} como reemplazante (${escapeHtml(subTag)})">
             <span class="leave-cand-dot" style="background:${cand.color}"></span>
             <span>${escapeHtml(cand.initials)} · ${escapeHtml(cand.name.split(' ')[0])}</span>
-            <small>(${subTag})</small>
+            <small>${escapeHtml(subTag)}</small>
           </button>`;
         })
         .join('');
 
+      const extOptionHtml = isExternalChosen
+        ? `<option value="${escapeHtml(chosenRaw)}" selected>👤 Externo: ${escapeHtml(extLabel)}</option>`
+        : '';
+
       const selectHtml =
-        b.candidates.length > 0
+        b.candidates.length > 0 || isExternalChosen
           ? `<select class="form-control form-control-sm leave-sub-select" data-bkey="${escapeHtml(b.blockKey)}">
               <option value="">— Elegir reemplazante (${b.candidates.length} libres) —</option>
+              ${extOptionHtml}
               ${b.candidates
-                .map(({ teacher: cand, summary }) => {
-                  const tag = summary.missing > 0 ? `Faltan ${summary.missing}h` : `${summary.assigned}h en horario`;
-                  return `<option value="${cand.id}" ${chosenId === cand.id ? 'selected' : ''}>[${escapeHtml(
+                .map(({ teacher: cand, summary, affinityTag }) => {
+                  const hoursTag = summary.missing > 0 ? `Faltan ${summary.missing}h` : `${summary.assigned}h`;
+                  const tag = affinityTag ? `${affinityTag} · ${hoursTag}` : hoursTag;
+                  return `<option value="${cand.id}" ${chosenRaw === cand.id ? 'selected' : ''}>[${escapeHtml(
                     cand.initials
                   )}] ${escapeHtml(cand.name)} (${tag})</option>`;
                 })
                 .join('')}
             </select>`
-          : `<span class="badge-pill badge-danger">⛔ Sin docentes libres en este bloque</span>`;
+          : `<span class="badge-pill badge-danger">⛔ Sin docentes internos libres (usa externo arriba)</span>`;
 
       html += `
-        <div class="leave-block-row">
+        <div class="leave-block-row ${chosenRaw ? 'is-covered' : ''}">
           <div class="leave-block-info">
             <div class="leave-block-time">${escapeHtml(b.period.label)} <small>(${escapeHtml(timeStr)})</small></div>
             <div class="leave-block-class">
@@ -3326,43 +4229,75 @@ function renderLeaveReplacementPlan() {
   });
 }
 
-function copyLeaveReplacementPlanWhatsApp() {
-  const teacherId = document.getElementById('leaveTeacherSelect')?.value || '';
+function copyLeaveReplacementPlanWhatsApp(savedLeaveId = null) {
+  let teacherId;
+  let startDate;
+  let daysCount;
+  let dayMode;
+  let subsLookup = {};
+
+  if (savedLeaveId) {
+    const lv = (state.leaves || []).find((x) => x.id === savedLeaveId);
+    if (!lv) return;
+    teacherId = lv.teacherId;
+    startDate = lv.startDate;
+    daysCount = lv.daysCount;
+    dayMode = lv.dayMode;
+    Object.keys(lv.blockSubstitutes || {}).forEach((k) => {
+      const e = lv.blockSubstitutes[k];
+      if (!e) return;
+      subsLookup[k] = e.type === 'external' ? `EXT__${e.name}` : e.teacherId;
+    });
+  } else {
+    const params = getLeaveFormParams();
+    teacherId = params.teacherId;
+    startDate = params.startDate;
+    daysCount = params.daysCount;
+    dayMode = params.dayMode;
+    subsLookup = ui.leaveSelectedSubstitutes || {};
+  }
+
   const teacher = state.teachers.find((t) => t.id === teacherId);
-  const selectedDays = getSelectedLeaveDays();
-  if (!teacher || selectedDays.length === 0) {
-    showToast('Selecciona un docente y al menos un día de licencia.', 'warn');
+  if (!teacher) {
+    showToast('Selecciona un docente con licencia.', 'warn');
     return;
   }
 
-  const blocks = getLeaveUncoveredBlocks(teacherId, selectedDays);
+  const { computed, blocks } = getLeaveUncoveredBlocksByRange(teacherId, startDate, daysCount, dayMode, savedLeaveId || ui.editingLeaveId);
   if (blocks.length === 0) {
-    showToast('No hay bloques por cubrir en los días seleccionados.', 'info');
+    showToast('No hay bloques por cubrir en las fechas seleccionadas.', 'info');
     return;
   }
 
-  const daysText = selectedDays.map((d) => DAYS[d]?.name || '').join(', ');
+  const daysWord = computed.daysCount === 1 ? '1 día' : `${computed.daysCount} días`;
+  const modeWord = computed.dayMode === 'calendar' ? 'corridos' : 'de clases';
   const lines = [
     `*Christian College — Cobertura de Licencia (${currentSchoolYear})*`,
     `🏥 *Docente con licencia:* ${teacher.name} (${teacher.initials})`,
-    `📅 *Días:* ${daysText} (${blocks.length} bloques)`
+    `📅 *Duración:* ${daysWord} ${modeWord} (${formatShortDateEs(computed.startDate)} al ${formatShortDateEs(
+      computed.endDate
+    )} · ${blocks.length} bloques)`
   ];
 
-  const byDay = new Map();
+  const byDate = new Map();
   blocks.forEach((b) => {
-    if (!byDay.has(b.dayIndex)) byDay.set(b.dayIndex, []);
-    byDay.get(b.dayIndex).push(b);
+    if (!byDate.has(b.dateStr)) byDate.set(b.dateStr, { label: b.dateLabel, items: [] });
+    byDate.get(b.dateStr).items.push(b);
   });
 
-  byDay.forEach((dayBlocks, dayIdx) => {
-    lines.push(`\n*${DAYS[dayIdx]?.name || ''}*`);
-    dayBlocks.forEach((b) => {
-      const timeStr = dayIdx === 4 && b.period.friStart ? `${b.period.friStart}-${b.period.friEnd}` : `${b.period.start}-${b.period.end}`;
-      const chosenId = ui.leaveSelectedSubstitutes ? ui.leaveSelectedSubstitutes[b.blockKey] : '';
-      const chosenT = chosenId ? state.teachers.find((t) => t.id === chosenId) : null;
+  byDate.forEach((group) => {
+    lines.push(`\n*${group.label}*`);
+    group.items.forEach((b) => {
+      const timeStr =
+        b.dayIndex === 4 && b.period.friStart ? `${b.period.friStart}-${b.period.friEnd}` : `${b.period.start}-${b.period.end}`;
+      const chosenRaw = subsLookup[b.blockKey] || '';
+      const parsed = parseSelectedSubstituteValue(chosenRaw);
       let subText = '';
-      if (chosenT) {
-        subText = `➡️ *Reemplaza:* ${chosenT.name} (${chosenT.initials})`;
+      if (parsed) {
+        subText =
+          parsed.type === 'external'
+            ? `➡️ *Reemplaza (Externo):* ${parsed.name}`
+            : `➡️ *Reemplaza:* ${parsed.name} (${parsed.initials})`;
       } else if (b.candidates.length > 0) {
         const sug = b.candidates
           .slice(0, 3)

@@ -445,6 +445,186 @@ function findAvailableTeachersAtSlot(dayIndex, periodId) {
   return { free, busy, unavailable };
 }
 
+/* --------------------------------------------------------------------------
+   LICENCIAS MÉDICAS Y REEMPLAZOS TEMPORALES POR X DÍAS
+   -------------------------------------------------------------------------- */
+function formatLocalDateYMD(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseLocalDateYMD(dateStr) {
+  const parts = String(dateStr || '').trim().split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return null;
+  const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt;
+}
+
+function getTodayLocalDateStr() {
+  return formatLocalDateYMD(new Date());
+}
+
+function getDefaultLeaveStartDateStr() {
+  const d = new Date();
+  const dow = d.getDay(); // 0=Dom, 6=Sáb
+  if (dow === 6) d.setDate(d.getDate() + 2);
+  else if (dow === 0) d.setDate(d.getDate() + 1);
+  return formatLocalDateYMD(d);
+}
+
+function formatShortDateEs(dateStr) {
+  const dt = parseLocalDateYMD(dateStr);
+  if (!dt) return String(dateStr || '');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  return `${dd}/${mm}`;
+}
+
+/**
+ * Calcula las fechas escolares exactas (Lun–Vie) para una licencia de X días desde `startDateStr`.
+ * - dayMode === 'business': X días hábiles escolares (salta sábados y domingos).
+ * - dayMode === 'calendar': X días corridos (formato habitual de licencia médica), extrayendo los días hábiles dentro del rango.
+ */
+function computeLeaveDates(startDateStr, rawDaysCount = 3, dayMode = 'business') {
+  const startDt = parseLocalDateYMD(startDateStr) || parseLocalDateYMD(getDefaultLeaveStartDateStr());
+  const daysCount = Math.max(1, Math.min(30, parseInt(rawDaysCount, 10) || 1));
+  const mode = dayMode === 'calendar' ? 'calendar' : 'business';
+  const schoolDays = [];
+  const cursor = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate());
+  let endDt = new Date(cursor.getTime());
+
+  if (mode === 'business') {
+    let guard = 0;
+    while (schoolDays.length < daysCount && guard < 90) {
+      const jsDay = cursor.getDay(); // 1=Lun .. 5=Vie
+      if (jsDay >= 1 && jsDay <= 5) {
+        const dayIndex = jsDay - 1;
+        const dStr = formatLocalDateYMD(cursor);
+        const dayName = DAYS[dayIndex]?.name || '';
+        const dayShort = DAYS[dayIndex]?.short || '';
+        schoolDays.push({
+          dateStr: dStr,
+          dayIndex,
+          dayName,
+          dayShort,
+          shortDate: formatShortDateEs(dStr),
+          fullLabel: `${dayName} ${formatShortDateEs(dStr)}`
+        });
+        endDt = new Date(cursor.getTime());
+      }
+      cursor.setDate(cursor.getDate() + 1);
+      guard++;
+    }
+  } else {
+    for (let i = 0; i < daysCount; i++) {
+      const jsDay = cursor.getDay();
+      if (jsDay >= 1 && jsDay <= 5) {
+        const dayIndex = jsDay - 1;
+        const dStr = formatLocalDateYMD(cursor);
+        const dayName = DAYS[dayIndex]?.name || '';
+        const dayShort = DAYS[dayIndex]?.short || '';
+        schoolDays.push({
+          dateStr: dStr,
+          dayIndex,
+          dayName,
+          dayShort,
+          shortDate: formatShortDateEs(dStr),
+          fullLabel: `${dayName} ${formatShortDateEs(dStr)}`
+        });
+      }
+      endDt = new Date(cursor.getTime());
+      cursor.setDate(cursor.getDate() + 1);
+    }
+  }
+
+  return {
+    startDate: formatLocalDateYMD(startDt),
+    endDate: formatLocalDateYMD(endDt),
+    daysCount,
+    dayMode: mode,
+    schoolDays
+  };
+}
+
+function getAllLeavesSorted() {
+  if (!Array.isArray(state.leaves)) state.leaves = [];
+  return [...state.leaves].sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')));
+}
+
+function getActiveOrUpcomingLeaves(referenceDateStr = getTodayLocalDateStr()) {
+  return getAllLeavesSorted().filter((lv) => lv && lv.endDate && lv.endDate >= referenceDateStr);
+}
+
+function isTeacherOnLeaveOnDate(teacherId, dateStr, ignoreLeaveId = null) {
+  if (!teacherId || !dateStr || !Array.isArray(state.leaves)) return false;
+  return state.leaves.some(
+    (lv) =>
+      lv &&
+      lv.id !== ignoreLeaveId &&
+      lv.teacherId === teacherId &&
+      lv.startDate <= dateStr &&
+      lv.endDate >= dateStr
+  );
+}
+
+function isTeacherCoveringAnotherLeaveAtDate(teacherId, dateStr, periodId, ignoreLeaveId = null) {
+  if (!teacherId || !dateStr || !periodId || !Array.isArray(state.leaves)) return false;
+  for (const lv of state.leaves) {
+    if (!lv || lv.id === ignoreLeaveId) continue;
+    if (lv.startDate > dateStr || lv.endDate < dateStr) continue;
+    const subs = lv.blockSubstitutes || {};
+    for (const bKey in subs) {
+      if (!bKey.startsWith(`${dateStr}__${periodId}__`)) continue;
+      const entry = subs[bKey];
+      if (entry && entry.type === 'teacher' && entry.teacherId === teacherId) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Busca si existe una licencia activa o programada que cubra a `teacherId` en el día/bloque/curso indicado
+ * para reflejar el reemplazo temporal visualmente en los horarios sin alterar el horario base anual.
+ */
+function getActiveLeaveCoverageForSlot(teacherId, dayIndex, periodId, courseId, referenceDateStr = getTodayLocalDateStr()) {
+  if (!teacherId || !Array.isArray(state.leaves) || state.leaves.length === 0) return null;
+  const activeLeaves = getActiveOrUpcomingLeaves(referenceDateStr).filter((lv) => lv.teacherId === teacherId);
+  if (activeLeaves.length === 0) return null;
+
+  // Priorizar licencia activa hoy, luego la más próxima programada
+  activeLeaves.sort((a, b) => {
+    const aNow = a.startDate <= referenceDateStr && a.endDate >= referenceDateStr ? 0 : 1;
+    const bNow = b.startDate <= referenceDateStr && b.endDate >= referenceDateStr ? 0 : 1;
+    return aNow - bNow || String(a.startDate).localeCompare(String(b.startDate));
+  });
+
+  for (const lv of activeLeaves) {
+    const computed = computeLeaveDates(lv.startDate, lv.daysCount, lv.dayMode);
+    const matchingDays = computed.schoolDays.filter((sd) => sd.dayIndex === Number(dayIndex));
+    if (matchingDays.length === 0) continue;
+
+    // Elegir la primera fecha coincidente >= hoy (o la última si ya pasó dentro de la semana de la licencia)
+    const targetDay = matchingDays.find((sd) => sd.dateStr >= referenceDateStr) || matchingDays[0];
+    const bKey = `${targetDay.dateStr}__${periodId}__${courseId}`;
+    const subEntry = (lv.blockSubstitutes && lv.blockSubstitutes[bKey]) || lv.globalSubstitute || null;
+    const isNow = lv.startDate <= referenceDateStr && lv.endDate >= referenceDateStr;
+
+    return {
+      leave: lv,
+      dateStr: targetDay.dateStr,
+      shortDate: targetDay.shortDate,
+      isNow,
+      substitute: subEntry
+    };
+  }
+  return null;
+}
+
 /**
  * Detecta si una sala/espacio compartido ya está ocupado por otro curso en el mismo día y bloque.
  */
@@ -1811,7 +1991,7 @@ function autoScheduleAllCourses(notify = true) {
               showToast(`🚀 Todos los cursos (1º a 8º) quedaron cuadrados al 100% en bloques de 90 min con 0 topones.`, 'success');
             } else {
               showToast(
-                `🚀 Se ubicaron ${totalAdded} bloques en tramos de 90 min con 0 topones (${pending0} bloques en blanco para directiva en 2º ciclo).`,
+                `🚀 Se ubicaron ${totalAdded} bloques en tramos de 90 min con 0 topones (${pending0} bloques libres en 5º a 8º).`,
                 'info'
               );
             }

@@ -5325,6 +5325,446 @@ select.form-control:hover:not(:disabled) {
   background: #64748b;
 }
 
+/* ==========================================================================
+   MEJORAS UX: BARRA DE RAMOS FALTANTES, VISTA PREVIA MOVER, 90M Y 65/35 VIVO
+   ========================================================================== */
+.dropdown-section-label {
+  padding: 0.32rem 0.85rem 0.2rem;
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.course-missing-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin: 0.55rem 1rem 0.15rem;
+  padding: 0.55rem 0.8rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.missing-bar-label {
+  font-size: 0.77rem;
+  font-weight: 800;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.missing-bar-chips {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.missing-subj-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 0.75rem;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.missing-subj-chip:hover {
+  border-color: #2563eb;
+  background: #eff6ff;
+  transform: translateY(-1px);
+}
+
+.missing-subj-chip.active {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.28);
+}
+
+.missing-subj-chip.active small {
+  color: #dbeafe;
+}
+
+.missing-subj-chip small {
+  color: #64748b;
+  font-weight: 600;
+}
+
+.missing-subj-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.slot-cell.slot-swap-valid,
+.slot-cell.slot-paint-valid {
+  background: #f0fdf4 !important;
+  box-shadow: inset 0 0 0 2px #4ade80;
+}
+
+.slot-cell.slot-swap-invalid {
+  background: #fef2f2 !important;
+  box-shadow: inset 0 0 0 1.5px #fca5a5;
+  opacity: 0.85;
+}
+
+.empty-slot-placeholder.swap-valid-label,
+.empty-slot-placeholder.paint-valid-label {
+  color: #15803d;
+  font-weight: 700;
+}
+
+.swap-invalid-tag {
+  margin-top: 2px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: #b91c1c;
+  background: #fee2e2;
+  border-radius: 4px;
+  padding: 1px 4px;
+  display: inline-block;
+}
+
+.modal-option-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.4rem;
+}
+
+.modal-option-row .modal-option-btn {
+  flex: 1;
+}
+
+.modal-option-double-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 0 0.65rem !important;
+  font-weight: 800 !important;
+  border-radius: 9px !important;
+}
+
+.live-ratio-preview {
+  padding: 0.6rem 0.78rem;
+  border-radius: 9px;
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+  font-size: 0.8rem;
+  color: #166534;
+}
+
+.live-ratio-preview.over {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.live-ratio-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.live-ratio-sub {
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  opacity: 0.9;
+}
+
+.technical-config-details {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.65rem 0.85rem;
+  background: #f8fafc;
+}
+
+.technical-config-details > summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #475569;
+  user-select: none;
+}
+
+.technical-config-body {
+  margin-top: 0.5rem;
+}
+
+.leave-cand-chip.has-affinity {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.leave-cand-chip.has-affinity.picked {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.cc-swal-toast-undo-btn {
+  margin-left: 0.55rem !important;
+  padding: 0.26rem 0.6rem !important;
+  border-radius: 6px !important;
+  border: 1px solid #cbd5e1 !important;
+  background: #ffffff !important;
+  color: #1e40af !important;
+  font-size: 0.76rem !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+}
+
+.cc-swal-toast-undo-btn:hover {
+  background: #eff6ff !important;
+  border-color: #60a5fa !important;
+}
+
+/* ==========================================================================
+   LICENCIAS POR X DÍAS Y REEMPLAZOS TEMPORALES EN HORARIOS
+   ========================================================================== */
+.toolbar-mini-badge.leave-badge {
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.mini-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1e40af;
+  font-size: 0.7rem;
+  font-weight: 800;
+  margin-left: 4px;
+}
+
+.modal-mode-tab.active .mini-count-pill {
+  background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}
+
+.leave-xdays-grid {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr 0.72fr 1.15fr;
+  gap: 0.65rem;
+  align-items: end;
+}
+
+@media (max-width: 720px) {
+  .leave-xdays-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .leave-xdays-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.leave-quick-days-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.leave-quick-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.leave-quick-pills {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.leave-preset-btn {
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.leave-preset-btn:hover {
+  border-color: #2563eb;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.leave-preset-btn.active {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.leave-quick-cover-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.7rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+}
+
+.leave-global-sub-box {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1;
+  min-width: 220px;
+}
+
+.leave-global-sub-box .form-control {
+  flex: 1;
+}
+
+.leave-editing-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  color: #1e3a8a;
+  font-size: 0.79rem;
+}
+
+.leave-block-row.is-covered {
+  background: #f0fdf4;
+  border-left: 3px solid #16a34a;
+}
+
+.active-leaves-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  max-height: 410px;
+  overflow-y: auto;
+}
+
+.active-leave-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+}
+
+.active-leave-card.is-past {
+  opacity: 0.72;
+  background: #f8fafc;
+}
+
+.active-leave-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  flex: 1;
+  min-width: 220px;
+}
+
+.active-leave-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.active-leave-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  font-size: 0.86rem;
+}
+
+.active-leave-meta,
+.active-leave-subs {
+  font-size: 0.77rem;
+  color: #475569;
+}
+
+.active-leave-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.teacher-leave-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  margin: 0.55rem 1rem 0;
+  padding: 0.6rem 0.85rem;
+  border-radius: 9px;
+  background: #f0fdfa;
+  border: 1px solid #5eead4;
+  color: #115e59;
+  font-size: 0.81rem;
+}
+
+.block-leave-badge {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.block-leave-badge.covered {
+  background: #ccfbf1;
+  color: #0f766e;
+  border: 1px solid #99f6e4;
+}
+
+.block-leave-badge.pending {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.assigned-block.has-active-leave {
+  box-shadow: inset 0 0 0 1.5px #14b8a6;
+}
+
 @media print {
   body {
     background: #ffffff;

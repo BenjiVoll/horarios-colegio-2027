@@ -1,6 +1,16 @@
 /* ==========================================================================
    PERSISTENCIA DINÁMICA EN LA NUBE (FIREBASE) Y POR AÑO ESCOLAR
    ========================================================================== */
+function sanitizeLegacyDirectivaNotes(teachersList) {
+  if (!Array.isArray(teachersList)) return;
+  const legacyPattern = /\s*Se ubican \d+h en horario \(\d+h pendientes para directiva[^)]*\)\.?/gi;
+  teachersList.forEach((t) => {
+    if (t && typeof t.sepDetail === 'string' && legacyPattern.test(t.sepDetail)) {
+      t.sepDetail = t.sepDetail.replace(legacyPattern, '').trim();
+    }
+  });
+}
+
 function updateCloudStatusUI(status, customMessage = '') {
   const dot = document.getElementById('cloudStatusDot');
   const text = document.getElementById('cloudStatusText');
@@ -77,9 +87,14 @@ async function pushStateToCloud(year = currentSchoolYear) {
   }
 }
 
-function updateSaveButtonUI() {
+function updateSaveButtonUI(savingState = null) {
   const btn = document.getElementById('btnSaveChanges');
   if (!btn) return;
+  if (savingState === 'saving') {
+    btn.className = 'btn btn-save-db btn-sm unsaved';
+    btn.innerHTML = '☁️ Guardando...';
+    return;
+  }
   if (hasUnsavedChanges) {
     btn.className = 'btn btn-save-db btn-sm unsaved';
     btn.innerHTML = '💾 Guardar Cambios <small>(Sin guardar)</small>';
@@ -89,11 +104,80 @@ function updateSaveButtonUI() {
   }
 }
 
+function clearLocalDraftFlag(year = currentSchoolYear) {
+  try {
+    if (typeof getDraftFlagKeyForYear === 'function') {
+      localStorage.removeItem(getDraftFlagKeyForYear(year));
+    }
+  } catch (e) {
+    // noop
+  }
+}
+
+function cancelPendingAutoSave() {
+  if (autoSaveTimer) {
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+  }
+}
+
+function scheduleAutoSaveToCloud() {
+  cancelPendingAutoSave();
+  if (!isAuthenticated() || !getActiveFirebaseUrl()) return;
+  const targetYear = currentSchoolYear;
+  autoSaveTimer = setTimeout(() => {
+    autoSaveTimer = null;
+    autoSaveToCloud(targetYear);
+  }, 2600);
+}
+
+async function autoSaveToCloud(expectedYear = currentSchoolYear) {
+  if (!isAuthenticated() || !getActiveFirebaseUrl()) return;
+  if (expectedYear !== currentSchoolYear || !hasUnsavedChanges || isPushingToCloud) return;
+
+  try {
+    // Verificar rápidamente si otro usuario publicó cambios más recientes antes de autoguardar
+    const tsEndpoint = getCloudUpdatedAtEndpoint(expectedYear);
+    if (tsEndpoint && lastSyncedUpdatedAt > 0) {
+      const checkRes = await authenticatedDatabaseFetch(tsEndpoint, { cache: 'no-store' }, `t=${Date.now()}`);
+      if (checkRes.ok) {
+        const remoteUpdatedAt = Number(await checkRes.json()) || 0;
+        if (remoteUpdatedAt > lastSyncedUpdatedAt) {
+          showToast(
+            '⚠️ Otro usuario guardó cambios recientes en la nube. Presiona "💾 Guardar Cambios" para revisar antes de subir.',
+            'warn'
+          );
+          return;
+        }
+      }
+    }
+
+    updateSaveButtonUI('saving');
+    const ok = await pushStateToCloud(expectedYear);
+    if (ok && expectedYear === currentSchoolYear) {
+      hasUnsavedChanges = false;
+      clearLocalDraftFlag(expectedYear);
+      try {
+        localStorage.setItem(getStorageKeyForYear(expectedYear), JSON.stringify(state));
+      } catch (e) {
+        // noop
+      }
+      updateSaveButtonUI();
+    } else {
+      updateSaveButtonUI();
+    }
+  } catch (err) {
+    console.warn('Autoguardado en pausa (borrador local intacto):', err);
+    updateSaveButtonUI();
+  }
+}
+
 async function commitSaveToDatabase() {
   if (!isAuthenticated()) {
     lockApplicationUI('Debes iniciar sesión para guardar cambios.');
     return;
   }
+  cancelPendingAutoSave();
 
   state.updatedAt = Date.now();
   state.clientId = CLIENT_SESSION_ID;
@@ -143,18 +227,27 @@ async function commitSaveToDatabase() {
       console.warn('No se pudo verificar versión remota antes de guardar:', checkErr);
     }
 
+    updateSaveButtonUI('saving');
     const ok = await pushStateToCloud(currentSchoolYear);
     if (ok) {
       hasUnsavedChanges = false;
+      clearLocalDraftFlag(currentSchoolYear);
+      try {
+        localStorage.setItem(getStorageKeyForYear(currentSchoolYear), JSON.stringify(state));
+      } catch (e) {
+        // noop
+      }
       updateSaveButtonUI();
       showToast('💾 ¡Cambios guardados de forma segura en la Base de Datos!', 'success');
     } else {
-      showToast('⚠️ Se guardó localmente, pero hubo un problema al subir a la nube.', 'warn');
+      updateSaveButtonUI();
+      showToast('⚠️ Se guardó en borrador local, pero hubo un problema al subir a la nube.', 'warn');
     }
   } else {
     hasUnsavedChanges = false;
+    clearLocalDraftFlag(currentSchoolYear);
     updateSaveButtonUI();
-    showToast('💾 Cambios guardados.', 'success');
+    showToast('💾 Cambios guardados localmente.', 'success');
   }
 }
 
@@ -219,15 +312,18 @@ async function pullStateFromCloud(year = currentSchoolYear, options = { force: f
         requirements: cloudData.requirements || [],
         assignments: cloudData.assignments || {},
         teacherUnavailable: cloudData.teacherUnavailable || {},
+        leaves: Array.isArray(cloudData.leaves) ? cloudData.leaves : [],
         updatedAt: cloudUpdatedAt || Date.now(),
         updatedBy: cloudData.updatedBy || '',
         clientId: cloudData.clientId || ''
       };
+      sanitizeLegacyDirectivaNotes(state.teachers);
       lastSyncedUpdatedAt = Number(state.updatedAt || 0);
       if (typeof syncRequirementsFromAssignments === 'function') {
         syncRequirementsFromAssignments();
       }
       hasUnsavedChanges = false;
+      clearLocalDraftFlag(year);
       updateAuditStatusUI();
       updateSaveButtonUI();
       try {
@@ -318,6 +414,7 @@ function startCloudSyncLoop() {
 }
 
 function loadState(year = null) {
+  cancelPendingAutoSave();
   loadAvailableSchoolYears();
   try {
     if (year) {
@@ -338,6 +435,9 @@ function loadState(year = null) {
     updateSaveButtonUI();
 
     const raw = localStorage.getItem(getStorageKeyForYear(currentSchoolYear));
+    const hasLocalDraft =
+      typeof getDraftFlagKeyForYear === 'function' &&
+      localStorage.getItem(getDraftFlagKeyForYear(currentSchoolYear)) === '1';
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.teachers) && Array.isArray(parsed.courses)) {
@@ -348,14 +448,25 @@ function loadState(year = null) {
           requirements: parsed.requirements || [],
           assignments: parsed.assignments || {},
           teacherUnavailable: parsed.teacherUnavailable || {},
+          leaves: Array.isArray(parsed.leaves) ? parsed.leaves : [],
           updatedAt: Number(parsed.updatedAt || 0),
           updatedBy: parsed.updatedBy || '',
           clientId: parsed.clientId || CLIENT_SESSION_ID
         };
+        sanitizeLegacyDirectivaNotes(state.teachers);
         if (typeof syncRequirementsFromAssignments === 'function') {
           syncRequirementsFromAssignments();
         }
         updateAuditStatusUI();
+        if (hasLocalDraft) {
+          hasUnsavedChanges = true;
+          updateSaveButtonUI();
+          if (isAuthenticated() && getActiveFirebaseUrl()) {
+            updateCloudStatusUI('connected', '📝 Borrador local recuperado');
+            scheduleAutoSaveToCloud();
+          }
+          return;
+        }
         if (isAuthenticated() && getActiveFirebaseUrl()) {
           pullStateFromCloud(currentSchoolYear, { force: true, silent: true, isInitial: true });
         } else {
@@ -408,10 +519,21 @@ function saveState(markUnsaved = true) {
     lockApplicationUI('Debes iniciar sesión para realizar modificaciones.');
     return;
   }
+  state.updatedAt = Date.now();
+  state.clientId = CLIENT_SESSION_ID;
+  try {
+    localStorage.setItem(getStorageKeyForYear(currentSchoolYear), JSON.stringify(state));
+    if (markUnsaved && typeof getDraftFlagKeyForYear === 'function') {
+      localStorage.setItem(getDraftFlagKeyForYear(currentSchoolYear), '1');
+    }
+  } catch (err) {
+    console.error('Error al guardar borrador local:', err);
+  }
   updateGlobalCounters();
   if (markUnsaved) {
     hasUnsavedChanges = true;
     updateSaveButtonUI();
+    scheduleAutoSaveToCloud();
   }
 }
 
@@ -515,6 +637,7 @@ function importFromJSON(file) {
         requirements: parsed.requirements || [],
         assignments: parsed.assignments || {},
         teacherUnavailable: parsed.teacherUnavailable || {},
+        leaves: Array.isArray(parsed.leaves) ? parsed.leaves : [],
         updatedAt: Date.now(),
         updatedBy: authSession ? authSession.email : '',
         clientId: CLIENT_SESSION_ID

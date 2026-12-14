@@ -192,7 +192,7 @@ function initEventListeners() {
     });
   }
 
-  // Botones para plegar/desplegar tarjetas largas en móvil
+  // Botón para plegar/desplegar tarjeta de bloques en móvil
   const setupMobileCollapse = (btnId, cardId, showText, hideText) => {
     const btn = document.getElementById(btnId);
     const card = document.getElementById(cardId);
@@ -203,9 +203,6 @@ function initEventListeners() {
       btn.textContent = isCollapsed ? showText : hideText;
     });
   };
-  setupMobileCollapse('btnTogglePaletteMobile', 'sidebarPaletteCard', '▸ Mostrar', '▾ Ocultar');
-  setupMobileCollapse('btnToggleSidebarHoursMobile', 'sidebarTeacherHoursCard', '▸ Mostrar', '▾ Ocultar');
-  setupMobileCollapse('btnToggleTeacherFormMobile', 'teacherFormCard', '+ Mostrar Formulario', '▾ Ocultar');
   setupMobileCollapse('btnTogglePeriodFormMobile', 'periodFormCard', '+ Mostrar Formulario', '▾ Ocultar');
 
   const btnGoWorkloadSidebar = document.getElementById('btnGoToWorkloadFromSidebar');
@@ -426,93 +423,6 @@ function initEventListeners() {
     });
   }
 
-  // Controles del Pincel Directo Ramo + Profesor (+ Apoyo SEP) en Horario por Curso
-  const brushTeacherSel = document.getElementById('brushTeacherSelect');
-  if (brushTeacherSel) {
-    brushTeacherSel.addEventListener('change', (e) => {
-      ui.brushTeacherId = e.target.value;
-      if (ui.brushCoTeacherId === ui.brushTeacherId) {
-        ui.brushCoTeacherId = '';
-      }
-      ui.selectedPaletteReqId = 'BRUSH';
-      ui.selectedPaletteTeacherId = null;
-      ui.swapSourceSlot = null;
-      renderSchedulerTab();
-    });
-  }
-
-  const brushCoTeacherSel = document.getElementById('brushCoTeacherSelect');
-  if (brushCoTeacherSel) {
-    brushCoTeacherSel.addEventListener('change', (e) => {
-      ui.brushCoTeacherId = e.target.value || '';
-      ui.selectedPaletteReqId = 'BRUSH';
-      ui.selectedPaletteTeacherId = null;
-      ui.swapSourceSlot = null;
-      renderSchedulerTab();
-    });
-  }
-
-  const btnShowBrushCo = document.getElementById('btnShowBrushCoTeacher');
-  if (btnShowBrushCo) {
-    btnShowBrushCo.addEventListener('click', () => {
-      ui.brushShowCoTeacher = true;
-      renderSchedulerTab();
-      document.getElementById('brushCoTeacherSelect')?.focus();
-    });
-  }
-
-  const btnHideBrushCo = document.getElementById('btnHideBrushCoTeacher');
-  if (btnHideBrushCo) {
-    btnHideBrushCo.addEventListener('click', () => {
-      ui.brushCoTeacherId = '';
-      ui.brushShowCoTeacher = false;
-      renderSchedulerTab();
-    });
-  }
-
-  const brushCustomSubj = document.getElementById('brushCustomSubjectInput');
-  if (brushCustomSubj) {
-    brushCustomSubj.addEventListener('input', (e) => {
-      ui.brushCustomSubject = e.target.value;
-      ui.selectedPaletteReqId = 'BRUSH';
-      renderCourseCalendarGrid();
-    });
-  }
-
-  const brushCustomCode = document.getElementById('brushCustomCodeInput');
-  if (brushCustomCode) {
-    brushCustomCode.addEventListener('input', (e) => {
-      ui.brushCustomShortCode = e.target.value;
-      ui.selectedPaletteReqId = 'BRUSH';
-    });
-  }
-
-  const btnBrushStatus = document.getElementById('btnBrushToggleStatus');
-  if (btnBrushStatus) {
-    btnBrushStatus.addEventListener('click', () => {
-      ui.selectedPaletteReqId = ui.selectedPaletteReqId === 'BRUSH' ? null : 'BRUSH';
-      ui.selectedPaletteTeacherId = null;
-      ui.swapSourceSlot = null;
-      renderSchedulerTab();
-    });
-    btnBrushStatus.addEventListener('dragstart', (e) => {
-      const payload = getActiveBrushPayload();
-      if (!payload) return;
-      ui.selectedPaletteReqId = 'BRUSH';
-      e.dataTransfer.setData(
-        'text/plain',
-        JSON.stringify({
-          type: 'PALETTE_BRUSH',
-          subject: payload.subject,
-          shortCode: payload.shortCode,
-          teacherId: payload.teacherId,
-          coTeacherId: payload.coTeacherId || null
-        })
-      );
-      setTimeout(() => renderCourseCalendarGrid(), 10);
-    });
-  }
-
   document.getElementById('btnSelectEraser').addEventListener('click', () => {
     ui.selectedPaletteReqId = ui.selectedPaletteReqId === 'ERASER' ? null : 'ERASER';
     ui.selectedPaletteTeacherId = null;
@@ -530,12 +440,32 @@ function initEventListeners() {
     });
   }
 
-  document.getElementById('btnAutoFillCourse').addEventListener('click', () => {
+  document.getElementById('btnAutoFillCourse').addEventListener('click', async () => {
     if (!ui.activeCourseId) return;
+    const course = state.courses.find((c) => c.id === ui.activeCourseId);
+    const courseLabel = course ? course.name : 'este curso';
+    const proceed = await askConfirmSwal({
+      title: `¿Autocompletar ${courseLabel}?`,
+      html: `El sistema ubicará automáticamente las horas faltantes de <strong>${escapeHtml(
+        courseLabel
+      )}</strong> sin generar topones docentes. Podrás revertirlo con <strong>Deshacer</strong>.`,
+      icon: 'question',
+      confirmText: '🪄 Sí, autocompletar curso',
+      cancelText: 'Cancelar'
+    });
+    if (!proceed) return;
     autoScheduleForCourse(ui.activeCourseId, true);
   });
 
-  document.getElementById('btnAutoFillAll').addEventListener('click', () => {
+  document.getElementById('btnAutoFillAll').addEventListener('click', async () => {
+    const proceed = await askConfirmSwal({
+      title: `¿Autocompletar todo el colegio (${currentSchoolYear})?`,
+      html: `Se completarán automáticamente las horas faltantes de <strong>todos los cursos (1º a 8º)</strong> cuidando los bloques de 90 min y 0 topones.<br><small style="color:#64748b;">Podrás revertir todo en 1 clic con Deshacer (Ctrl+Z).</small>`,
+      icon: 'question',
+      confirmText: '🚀 Sí, autocompletar 1º a 8º',
+      cancelText: 'Cancelar'
+    });
+    if (!proceed) return;
     autoScheduleAllCourses();
   });
 
@@ -563,7 +493,7 @@ function initEventListeners() {
     syncRequirementsFromAssignments(ui.activeCourseId);
     saveState();
     renderAll();
-    showToast('Horario y Plan generado del curso vaciados.', 'info');
+    showToast(`Horario de ${courseLabel} vaciado.`, 'info', { undoable: true });
   });
 
   document.getElementById('btnClearAllSchedules').addEventListener('click', async () => {
@@ -583,7 +513,7 @@ function initEventListeners() {
     syncRequirementsFromAssignments();
     saveState();
     renderAll();
-    showToast(`Horarios ${currentSchoolYear} en blanco (0/38). Asigna en el calendario para ir armando cada Plan de Estudio.`, 'info');
+    showToast(`Horarios ${currentSchoolYear} vaciados a 0/38.`, 'info', { undoable: true });
   });
 
   // Controles del Panorama General
@@ -718,6 +648,18 @@ function initEventListeners() {
   document.getElementById('btnCancelTeacherEdit').addEventListener('click', resetTeacherForm);
   document.getElementById('searchTeacherInput').addEventListener('input', renderTeachersManagementTab);
 
+  // Calculadora 65/35 en vivo dentro del modal de Crear/Editar Profesor
+  ['teacherMaxHoursInput', 'teacherOtherLectivasInput', 'teacherSepHoursInput', 'teacherContractChronoInput'].forEach(
+    (inputId) => {
+      const inp = document.getElementById(inputId);
+      if (inp) {
+        inp.addEventListener('input', () => {
+          if (typeof updateTeacherFormLiveRatioPreview === 'function') updateTeacherFormLiveRatioPreview();
+        });
+      }
+    }
+  );
+
   // Modal Crear / Editar Profesor y Filtros Rápidos de Carga Docente
   const teacherFormModal = document.getElementById('teacherFormModal');
   const btnOpenNewTeacher = document.getElementById('btnOpenNewTeacherModal');
@@ -726,6 +668,7 @@ function initEventListeners() {
     btnOpenNewTeacher.addEventListener('click', () => {
       resetTeacherForm();
       teacherFormModal.classList.remove('hidden');
+      if (typeof updateTeacherFormLiveRatioPreview === 'function') updateTeacherFormLiveRatioPreview();
       const iniInput = document.getElementById('teacherInitialsInput');
       if (iniInput) iniInput.focus();
     });
@@ -992,14 +935,14 @@ function initEventListeners() {
     });
   }
 
-  // Buscador de Reemplazos (Profesores Libres)
+  // Buscador de Reemplazos y Licencias por X Días
   const freeTeachersModal = document.getElementById('freeTeachersModal');
   const closeFreeTeachersModal = () => {
     if (freeTeachersModal) freeTeachersModal.classList.add('hidden');
   };
   ['btnOpenFreeTeachersPanorama', 'btnOpenFreeTeachersFromView', 'btnOpenFreeTeachersCourse'].forEach((id) => {
     const el = document.getElementById(id);
-    if (el) el.addEventListener('click', openFreeTeachersModal);
+    if (el) el.addEventListener('click', () => openFreeTeachersModal());
   });
   const btnCloseFreeT = document.getElementById('btnCloseFreeTeachersModal');
   const btnCancelFreeT = document.getElementById('btnCancelFreeTeachersModal');
@@ -1015,33 +958,56 @@ function initEventListeners() {
   if (freeDaySel) freeDaySel.addEventListener('change', renderFreeTeachersResults);
   if (freePeriodSel) freePeriodSel.addEventListener('change', renderFreeTeachersResults);
 
-  // Planificador de Licencias (varios días) dentro del modal de Reemplazos
+  // Planificador de Licencias por X Días dentro del modal de Reemplazos
   document.querySelectorAll('#replacementModeTabs .modal-mode-tab').forEach((tabBtn) => {
     tabBtn.addEventListener('click', () => {
       setReplacementModalMode(tabBtn.dataset.repMode);
     });
   });
-  const leaveTeacherSel = document.getElementById('leaveTeacherSelect');
-  if (leaveTeacherSel) {
-    leaveTeacherSel.addEventListener('change', () => renderLeaveReplacementPlan());
-  }
-  document.querySelectorAll('#leaveDaysPills input[type="checkbox"]').forEach((chk) => {
-    chk.addEventListener('change', () => renderLeaveReplacementPlan());
+
+  ['leaveTeacherSelect', 'leaveStartDateInput', 'leaveDaysCountInput', 'leaveDayModeSelect'].forEach((elId) => {
+    const el = document.getElementById(elId);
+    if (el) {
+      el.addEventListener('change', () => renderLeaveReplacementPlan());
+      if (elId === 'leaveDaysCountInput') {
+        el.addEventListener('input', () => renderLeaveReplacementPlan());
+      }
+    }
   });
-  const btnLeaveAllDays = document.getElementById('btnLeaveSelectAllDays');
-  if (btnLeaveAllDays) {
-    btnLeaveAllDays.addEventListener('click', () => {
-      const checks = [...document.querySelectorAll('#leaveDaysPills input[type="checkbox"]')];
-      const allChecked = checks.every((c) => c.checked);
-      checks.forEach((c) => {
-        c.checked = !allChecked;
-      });
+
+  document.querySelectorAll('#leaveQuickDaysPills .leave-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const daysInp = document.getElementById('leaveDaysCountInput');
+      if (daysInp) daysInp.value = String(btn.dataset.days || '3');
       renderLeaveReplacementPlan();
     });
+  });
+
+  const btnAutoFillLeave = document.getElementById('btnAutoFillLeaveSubstitutes');
+  if (btnAutoFillLeave) {
+    btnAutoFillLeave.addEventListener('click', autoFillLeaveSubstitutesForCurrentRange);
+  }
+  const btnApplyGlobalSub = document.getElementById('btnApplyGlobalLeaveSub');
+  if (btnApplyGlobalSub) {
+    btnApplyGlobalSub.addEventListener('click', applyGlobalExternalSubstituteForCurrentRange);
+  }
+  const btnClearLeaveSel = document.getElementById('btnClearLeaveSelections');
+  if (btnClearLeaveSel) {
+    btnClearLeaveSel.addEventListener('click', () => {
+      ui.leaveSelectedSubstitutes = {};
+      const globalInp = document.getElementById('leaveGlobalSubInput');
+      if (globalInp) globalInp.value = '';
+      renderLeaveReplacementPlan();
+      showToast('Selección de reemplazantes limpiada.', 'info');
+    });
+  }
+  const btnSaveLeave = document.getElementById('btnSaveLeavePlan');
+  if (btnSaveLeave) {
+    btnSaveLeave.addEventListener('click', saveCurrentLeavePlan);
   }
   const btnCopyLeaveWA = document.getElementById('btnCopyLeavePlanWhatsApp');
   if (btnCopyLeaveWA) {
-    btnCopyLeaveWA.addEventListener('click', copyLeaveReplacementPlanWhatsApp);
+    btnCopyLeaveWA.addEventListener('click', () => copyLeaveReplacementPlanWhatsApp());
   }
 
   // Compartir horarios por WhatsApp
@@ -1160,13 +1126,16 @@ function initEventListeners() {
   }
   document.getElementById('btnModalClearCell').addEventListener('click', () => {
     if (ui.modalTargetSlot) {
-      removeSlotAssignment(
+      const removed = removeSlotAssignment(
         ui.modalTargetSlot.courseId,
         ui.modalTargetSlot.dayIndex,
         ui.modalTargetSlot.periodId
       );
       closeQuickAssignModal();
       renderAll();
+      if (removed) {
+        showToast('Asignación quitada del bloque.', 'info', { undoable: true });
+      }
     }
   });
 
@@ -1191,7 +1160,9 @@ function initEventListeners() {
       if (!ui.teacherViewModalSlot) return;
       const cVal = document.getElementById('teacherSlotCourseSelect')?.value || '';
       const sVal = document.getElementById('teacherSlotSubjectSelect')?.value || '';
+      const wantDouble = Boolean(document.getElementById('teacherSlotDoubleBlock')?.checked);
       const { teacherId, dayIndex, periodId } = ui.teacherViewModalSlot;
+      const nextPeriod = wantDouble ? getNextAvailableClassPeriod(cVal, dayIndex, periodId) : null;
       const existing = state.assignments[slotKey(cVal, dayIndex, periodId)];
 
       // Si el curso ya tiene un titular en ese bloque y corresponde a Co-docencia (3º-4º Leng/Mat o EF), sumar como co-docente
@@ -1218,6 +1189,12 @@ function initEventListeners() {
           teacherId
         )
       ) {
+        if (nextPeriod) {
+          const okSecond = assignDirectCourseSubjectTeacher(cVal, dayIndex, nextPeriod.id, sVal, teacherId);
+          if (okSecond) {
+            showToast(`⚡ Doble bloque de 90 min asignado (${nextPeriod.label} incluido).`, 'success');
+          }
+        }
         closeTeacherSlotAssignModal();
         renderAll();
       }
@@ -1395,8 +1372,6 @@ function initEventListeners() {
       localStorage.setItem(FIREBASE_URL_STORAGE_KEY, cleaned);
       if (rawApiKey) {
         localStorage.setItem(FIREBASE_API_KEY_STORAGE_KEY, rawApiKey);
-        const loginApiKeyInput = document.getElementById('authLoginApiKeyInput');
-        if (loginApiKeyInput) loginApiKeyInput.value = rawApiKey;
       }
       const ok = await pullStateFromCloud(currentSchoolYear, { force: true, silent: false });
       if (ok) {
@@ -1436,27 +1411,7 @@ function initEventListeners() {
   const btnSubmitLogin = document.getElementById('btnSubmitLogin');
   const btnTogglePwd = document.getElementById('btnTogglePasswordView');
   const btnForgotPwd = document.getElementById('btnForgotPassword');
-  const btnSaveLoginApiKey = document.getElementById('btnSaveLoginApiKey');
-  const authLoginApiKeyInput = document.getElementById('authLoginApiKeyInput');
   const btnLogout = document.getElementById('btnLogout');
-
-  if (authLoginApiKeyInput) {
-    authLoginApiKeyInput.value = getActiveFirebaseApiKey();
-  }
-
-  if (btnSaveLoginApiKey) {
-    btnSaveLoginApiKey.addEventListener('click', () => {
-      const val = (authLoginApiKeyInput ? authLoginApiKeyInput.value : '').trim();
-      if (!val) {
-        showAuthAlert('Ingresa una Web API Key válida (comienza con AIzaSy...).', 'error');
-        return;
-      }
-      localStorage.setItem(FIREBASE_API_KEY_STORAGE_KEY, val);
-      showAuthAlert('✅ Firebase Web API Key guardada en este navegador. Ahora puedes iniciar sesión.', 'info');
-      const details = document.getElementById('authApiConfigDetails');
-      if (details) details.open = false;
-    });
-  }
 
   if (btnTogglePwd && pwdInput) {
     btnTogglePwd.addEventListener('click', () => {
@@ -1488,11 +1443,6 @@ function initEventListeners() {
     authForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       showAuthAlert('');
-
-      // Si el usuario escribió la API Key en el campo desplegable sin presionar "Guardar API Key", la guardamos automáticamente
-      if (authLoginApiKeyInput && authLoginApiKeyInput.value.trim()) {
-        localStorage.setItem(FIREBASE_API_KEY_STORAGE_KEY, authLoginApiKeyInput.value.trim());
-      }
 
       const email = (emailInput ? emailInput.value : '').trim();
       const password = pwdInput ? pwdInput.value : '';
