@@ -163,7 +163,8 @@ function initEventListeners() {
   });
   const hoursSearchInput = document.getElementById('hoursModalSearchInput');
   if (hoursSearchInput) {
-    hoursSearchInput.addEventListener('input', () => renderLiveTeacherHoursSidebar());
+    const onHoursSearch = typeof debounce === 'function' ? debounce(renderLiveTeacherHoursSidebar, 130) : renderLiveTeacherHoursSidebar;
+    hoursSearchInput.addEventListener('input', () => onHoursSearch());
   }
   ['btnCloseTeacherHoursModal', 'btnCancelTeacherHoursModal'].forEach((id) => {
     const el = document.getElementById(id);
@@ -258,6 +259,7 @@ function initEventListeners() {
   const newYearSourceLabel = document.getElementById('newYearSourceLabel');
 
   const closeNewYearModal = () => {
+    if (typeof closeActiveRichSelect === 'function') closeActiveRichSelect();
     if (newYearModal) newYearModal.classList.add('hidden');
   };
 
@@ -599,6 +601,12 @@ function initEventListeners() {
       color
     } = validation.data;
 
+    const shiftCheck = typeof readTeacherWorkShiftInputs === 'function' ? readTeacherWorkShiftInputs() : { ok: true, workShift: null };
+    if (!shiftCheck.ok) {
+      showToast(`⚠️ ${shiftCheck.error}`, 'error');
+      return;
+    }
+
     pushUndoSnapshot();
 
     if (id) {
@@ -616,6 +624,7 @@ function initEventListeners() {
           pieInfo,
           sepDetail,
           nonTeachingDetail: nonTeachingDetail || state.teachers[idx].nonTeachingDetail || '',
+          workShift: shiftCheck.workShift,
           color
         };
         showToast('Profesor(a) actualizado(a).', 'success');
@@ -635,6 +644,7 @@ function initEventListeners() {
         nonTeachingDetail:
           nonTeachingDetail ||
           'Planificación 40% | Consejo Profesores | DPD Depto/ABP | DPD Evaluación Docente | Atención Apoderados',
+        workShift: shiftCheck.workShift,
         color
       });
       showToast('Profesor(a) agregado(a).', 'success');
@@ -646,7 +656,11 @@ function initEventListeners() {
   });
 
   document.getElementById('btnCancelTeacherEdit').addEventListener('click', resetTeacherForm);
-  document.getElementById('searchTeacherInput').addEventListener('input', renderTeachersManagementTab);
+  const searchTeacherEl = document.getElementById('searchTeacherInput');
+  if (searchTeacherEl) {
+    const onTeacherSearch = typeof debounce === 'function' ? debounce(renderTeachersManagementTab, 130) : renderTeachersManagementTab;
+    searchTeacherEl.addEventListener('input', () => onTeacherSearch());
+  }
 
   // Calculadora 65/35 en vivo dentro del modal de Crear/Editar Profesor
   ['teacherMaxHoursInput', 'teacherOtherLectivasInput', 'teacherSepHoursInput', 'teacherContractChronoInput'].forEach(
@@ -655,10 +669,39 @@ function initEventListeners() {
       if (inp) {
         inp.addEventListener('input', () => {
           if (typeof updateTeacherFormLiveRatioPreview === 'function') updateTeacherFormLiveRatioPreview();
+          if (inputId === 'teacherContractChronoInput' && typeof updateTeacherWorkShiftSummary === 'function') {
+            updateTeacherWorkShiftSummary();
+          }
         });
       }
     }
   );
+
+  // Eventos de Horario de Marcaje / Jornada (Lun–Vie, máx. 18:00)
+  document.querySelectorAll('.teacher-shift-time').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      if (typeof updateTeacherWorkShiftSummary === 'function') updateTeacherWorkShiftSummary();
+    });
+    inp.addEventListener('change', () => {
+      if (typeof updateTeacherWorkShiftSummary === 'function') updateTeacherWorkShiftSummary();
+    });
+  });
+
+  document.getElementById('btnSuggestTeacherShift')?.addEventListener('click', () => {
+    const tid = document.getElementById('teacherIdInput')?.value || '';
+    const contract = Number(document.getElementById('teacherContractChronoInput')?.value || 38);
+    if (typeof suggestWorkShiftForTeacher === 'function' && typeof populateTeacherWorkShiftInputs === 'function') {
+      const suggested = suggestWorkShiftForTeacher(tid, contract);
+      populateTeacherWorkShiftInputs(suggested);
+      showToast('⚡ Jornada sugerida calculada (respetando clases y tope 18:00).', 'info');
+    }
+  });
+
+  document.getElementById('btnClearTeacherShift')?.addEventListener('click', () => {
+    if (typeof populateTeacherWorkShiftInputs === 'function') {
+      populateTeacherWorkShiftInputs(null);
+    }
+  });
 
   // Modal Crear / Editar Profesor y Filtros Rápidos de Carga Docente
   const teacherFormModal = document.getElementById('teacherFormModal');
@@ -938,6 +981,7 @@ function initEventListeners() {
   // Buscador de Reemplazos y Licencias por X Días
   const freeTeachersModal = document.getElementById('freeTeachersModal');
   const closeFreeTeachersModal = () => {
+    if (typeof closeActiveRichSelect === 'function') closeActiveRichSelect();
     if (freeTeachersModal) freeTeachersModal.classList.add('hidden');
   };
   ['btnOpenFreeTeachersPanorama', 'btnOpenFreeTeachersFromView', 'btnOpenFreeTeachersCourse'].forEach((id) => {
@@ -965,12 +1009,13 @@ function initEventListeners() {
     });
   });
 
+  const onLeaveDaysInput = typeof debounce === 'function' ? debounce(renderLeaveReplacementPlan, 150) : renderLeaveReplacementPlan;
   ['leaveTeacherSelect', 'leaveStartDateInput', 'leaveDaysCountInput', 'leaveDayModeSelect'].forEach((elId) => {
     const el = document.getElementById(elId);
     if (el) {
       el.addEventListener('change', () => renderLeaveReplacementPlan());
       if (elId === 'leaveDaysCountInput') {
-        el.addEventListener('input', () => renderLeaveReplacementPlan());
+        el.addEventListener('input', () => onLeaveDaysInput());
       }
     }
   });
@@ -1074,7 +1119,11 @@ function initEventListeners() {
       const coSel = document.getElementById('modalDirectCoTeacherSelect');
       if (coSel && coSel.value === modalDirectTeacherSel.value) {
         coSel.value = '';
-        if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
+        if (typeof updateRichSelectTrigger === 'function') {
+          updateRichSelectTrigger(coSel);
+        } else if (typeof refreshAllRichSelects === 'function') {
+          refreshAllRichSelects(cellAssignModal || undefined);
+        }
       }
       updateDirectModalDoubleBlockUI();
     });
@@ -1271,6 +1320,12 @@ function initEventListeners() {
       e.preventDefault();
       performRedo();
     } else if (e.key === 'Escape') {
+      if (typeof activeRichSelectState !== 'undefined' && activeRichSelectState) {
+        const prevTrigger = activeRichSelectState.triggerBtn;
+        closeActiveRichSelect();
+        if (prevTrigger && typeof prevTrigger.focus === 'function') prevTrigger.focus();
+        return;
+      }
       closeAllDropdowns();
       closeQuickAssignModal();
       closeTeacherSlotAssignModal();
@@ -1281,12 +1336,17 @@ function initEventListeners() {
       if (tdModal) tdModal.classList.add('hidden');
       const cModal = document.getElementById('cloudConfigModal');
       if (cModal) cModal.classList.add('hidden');
-      const nyModal = document.getElementById('newSchoolYearModal');
-      if (nyModal) nyModal.classList.add('hidden');
-      const ftModal = document.getElementById('freeTeachersModal');
-      if (ftModal) ftModal.classList.add('hidden');
+      closeNewYearModal();
+      closeFreeTeachersModal();
+      if (typeof closeTentativeSchedulerModal === 'function') closeTentativeSchedulerModal();
       const tfModal = document.getElementById('teacherFormModal');
-      if (tfModal) tfModal.classList.add('hidden');
+      if (tfModal && !tfModal.classList.contains('hidden')) {
+        if (typeof resetTeacherForm === 'function') {
+          resetTeacherForm();
+        } else {
+          tfModal.classList.add('hidden');
+        }
+      }
       closePdfExportModal();
     }
   });
@@ -1495,13 +1555,17 @@ function initEventListeners() {
     });
   }
 
-  // Monitoreo de actividad para cierre automático de sesión por inactividad (60 min) y sincronización al volver a la pestaña
+  // Monitoreo de actividad con throttle (máx. cada 15s) para cierre por inactividad (60 min)
+  let lastActivityEventTs = 0;
+  const onUserActivity = () => {
+    if (!isAuthenticated()) return;
+    const now = Date.now();
+    if (now - lastActivityEventTs < 15000) return;
+    lastActivityEventTs = now;
+    resetInactivityWatchdog();
+  };
   ['mousemove', 'keydown', 'click', 'touchstart'].forEach((evtName) => {
-    window.addEventListener(evtName, () => {
-      if (isAuthenticated()) {
-        resetInactivityWatchdog();
-      }
-    }, { passive: true });
+    window.addEventListener(evtName, onUserActivity, { passive: true });
   });
 
   window.addEventListener('focus', () => {
@@ -1554,6 +1618,86 @@ function initEventListeners() {
   }
   if (btnPreviewPdf) {
     btnPreviewPdf.addEventListener('click', () => generateInstitutionalPdf('preview'));
+  }
+
+  // ==================== EVENTOS DEL GENERADOR DE HORARIO TENTATIVO ====================
+  const btnOpenTentative = document.getElementById('btnOpenTentativeModal');
+  const tentativeModal = document.getElementById('tentativeSchedulerModal');
+  if (btnOpenTentative) {
+    btnOpenTentative.addEventListener('click', () => {
+      closeAllDropdowns();
+      closeTopbarMenu();
+      if (typeof openTentativeSchedulerModal === 'function') openTentativeSchedulerModal();
+    });
+  }
+  ['btnCloseTentativeModal', 'btnCancelTentativeModal'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', () => closeTentativeSchedulerModal());
+  });
+  if (tentativeModal) {
+    tentativeModal.addEventListener('click', (e) => {
+      if (e.target === tentativeModal) closeTentativeSchedulerModal();
+    });
+  }
+  document.querySelectorAll('#tentativeStepTabs .modal-mode-tab').forEach((btn) => {
+    btn.addEventListener('click', () => setTentativeModalStep(btn.dataset.tentStep));
+  });
+  const tentSubjSel = document.getElementById('tentSubjectSelect');
+  if (tentSubjSel) {
+    tentSubjSel.addEventListener('change', () => {
+      const customGrp = document.getElementById('tentCustomSubjectGroup');
+      if (customGrp) customGrp.classList.toggle('hidden', tentSubjSel.value !== 'CUSTOM');
+    });
+  }
+  const tentSearchEl = document.getElementById('tentTeacherSearchInput');
+  if (tentSearchEl) {
+    const onTentSearch = typeof debounce === 'function' ? debounce(() => renderTentativeConfigList(), 100) : () => renderTentativeConfigList();
+    tentSearchEl.addEventListener('input', () => {
+      tentativeDraft.teacherSearchQuery = tentSearchEl.value || '';
+      onTentSearch();
+    });
+  }
+  document.getElementById('btnTentPresetAll')?.addEventListener('click', () => selectTentativeCoursePreset('ALL'));
+  document.getElementById('btnTentPresetC1')?.addEventListener('click', () => selectTentativeCoursePreset('C1'));
+  document.getElementById('btnTentPresetC2')?.addEventListener('click', () => selectTentativeCoursePreset('C2'));
+  document.getElementById('btnTentPresetNone')?.addEventListener('click', () => selectTentativeCoursePreset('NONE'));
+  document.getElementById('btnAddTentativeLoad')?.addEventListener('click', addTentativeLoadFromForm);
+  document.getElementById('btnTentSyncFromCurrent')?.addEventListener('click', () => {
+    initTentativeDraftFromCurrentState();
+    renderTentativeConfigList();
+    showToast('🔄 Borrador precargado desde el plan de estudio actual.', 'info');
+  });
+  document.getElementById('btnTentClearDraft')?.addEventListener('click', () => {
+    tentativeDraft.items = [];
+    tentativeDraft.assignments = {};
+    tentativeDraft.metrics = null;
+    renderTentativeConfigList();
+    showToast('🧹 Borrador vaciado. Agrega las cargas de los profesores para simular.', 'info');
+  });
+  document.getElementById('btnAutoGenerateFullSchool')?.addEventListener('click', () => autoGenerateFullSchoolProposals());
+  document.getElementById('btnAutoGoToPreview')?.addEventListener('click', () => setTentativeModalStep('preview'));
+  document.getElementById('btnAutoTweakHours')?.addEventListener('click', () => setTentativeModalStep('config'));
+  document.getElementById('btnRunTentativeSolver')?.addEventListener('click', () => runTentativeScheduleSolver(false));
+  document.getElementById('btnTentRegenerateVariant')?.addEventListener('click', () => runTentativeScheduleSolver(true));
+  document.getElementById('btnApplyTentativeOfficial')?.addEventListener('click', applyTentativeDraftToOfficial);
+  document.getElementById('btnTentExportPdf')?.addEventListener('click', exportTentativePreviewPdf);
+
+  document.querySelectorAll('#tentPreviewModeBtns .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      tentativeDraft.previewMode = btn.dataset.previewMode === 'teacher' ? 'teacher' : 'course';
+      renderTentativePreview();
+    });
+  });
+  const tentPreviewTarget = document.getElementById('tentPreviewTargetSelect');
+  if (tentPreviewTarget) {
+    tentPreviewTarget.addEventListener('change', () => {
+      if (tentativeDraft.previewMode === 'course') {
+        tentativeDraft.previewCourseId = tentPreviewTarget.value;
+      } else {
+        tentativeDraft.previewTeacherId = tentPreviewTarget.value;
+      }
+      renderTentativePreview();
+    });
   }
 }
 

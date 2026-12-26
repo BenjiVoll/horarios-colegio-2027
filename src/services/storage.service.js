@@ -72,8 +72,12 @@ async function pushStateToCloud(year = currentSchoolYear) {
       throw new Error(`HTTP ${res.status}`);
     }
 
-    lastSyncedUpdatedAt = Number(payload.updatedAt || Date.now());
-    state.updatedAt = lastSyncedUpdatedAt;
+    const pushedAt = Number(payload.updatedAt || Date.now());
+    lastSyncedUpdatedAt = pushedAt;
+    // Solo sobrescribir state.updatedAt si el usuario no realizó una edición concurrente mientras subía
+    if (!state.updatedAt || Number(state.updatedAt) <= pushedAt) {
+      state.updatedAt = pushedAt;
+    }
     state.updatedBy = payload.updatedBy;
     updateAuditStatusUI();
     updateCloudStatusUI('connected', '🔒 Nube Sincronizada');
@@ -152,17 +156,26 @@ async function autoSaveToCloud(expectedYear = currentSchoolYear) {
       }
     }
 
+    const snapshotUpdatedAt = Number(state.updatedAt || 0);
     updateSaveButtonUI('saving');
     const ok = await pushStateToCloud(expectedYear);
     if (ok && expectedYear === currentSchoolYear) {
-      hasUnsavedChanges = false;
-      clearLocalDraftFlag(expectedYear);
-      try {
-        localStorage.setItem(getStorageKeyForYear(expectedYear), JSON.stringify(state));
-      } catch (e) {
-        // noop
+      const hadConcurrentEdit = Number(state.updatedAt || 0) > snapshotUpdatedAt;
+      if (!hadConcurrentEdit) {
+        hasUnsavedChanges = false;
+        clearLocalDraftFlag(expectedYear);
+        try {
+          localStorage.setItem(getStorageKeyForYear(expectedYear), JSON.stringify(state));
+        } catch (e) {
+          // noop
+        }
+        updateSaveButtonUI();
+      } else {
+        // El usuario siguió editando mientras se subía: conservar cambios sin guardar y reprogramar
+        hasUnsavedChanges = true;
+        updateSaveButtonUI();
+        scheduleAutoSaveToCloud();
       }
-      updateSaveButtonUI();
     } else {
       updateSaveButtonUI();
     }
@@ -227,18 +240,28 @@ async function commitSaveToDatabase() {
       console.warn('No se pudo verificar versión remota antes de guardar:', checkErr);
     }
 
+    const targetYear = currentSchoolYear;
+    const snapshotUpdatedAt = Number(state.updatedAt || 0);
     updateSaveButtonUI('saving');
-    const ok = await pushStateToCloud(currentSchoolYear);
-    if (ok) {
-      hasUnsavedChanges = false;
-      clearLocalDraftFlag(currentSchoolYear);
-      try {
-        localStorage.setItem(getStorageKeyForYear(currentSchoolYear), JSON.stringify(state));
-      } catch (e) {
-        // noop
+    const ok = await pushStateToCloud(targetYear);
+    if (ok && targetYear === currentSchoolYear) {
+      const hadConcurrentEdit = Number(state.updatedAt || 0) > snapshotUpdatedAt;
+      if (!hadConcurrentEdit) {
+        hasUnsavedChanges = false;
+        clearLocalDraftFlag(targetYear);
+        try {
+          localStorage.setItem(getStorageKeyForYear(targetYear), JSON.stringify(state));
+        } catch (e) {
+          // noop
+        }
+        updateSaveButtonUI();
+        showToast('💾 ¡Cambios guardados de forma segura en la Base de Datos!', 'success');
+      } else {
+        hasUnsavedChanges = true;
+        updateSaveButtonUI();
+        scheduleAutoSaveToCloud();
+        showToast('💾 Guardado completado; sincronizando ediciones nuevas...', 'info');
       }
-      updateSaveButtonUI();
-      showToast('💾 ¡Cambios guardados de forma segura en la Base de Datos!', 'success');
     } else {
       updateSaveButtonUI();
       showToast('⚠️ Se guardó en borrador local, pero hubo un problema al subir a la nube.', 'warn');
@@ -277,6 +300,10 @@ async function pullStateFromCloud(year = currentSchoolYear, options = { force: f
     }
 
     const cloudData = await res.json();
+
+    // Revalidar tras el await: si el usuario cambió de año o comenzó a editar mientras llegaba la respuesta, abortar sin sobrescribir
+    if (String(year) !== String(currentSchoolYear)) return false;
+    if ((isPushingToCloud || hasUnsavedChanges) && !options.force) return false;
 
     // Si la base de datos en la nube aún está vacía o conserva la plantilla antigua pre-2027 (t_bt / t_rc), subimos la nueva Carga Oficial 2027
     const isLegacyCloudSeed =
@@ -324,6 +351,9 @@ async function pullStateFromCloud(year = currentSchoolYear, options = { force: f
       }
       hasUnsavedChanges = false;
       clearLocalDraftFlag(year);
+      if (Array.isArray(undoStack)) undoStack = [];
+      if (Array.isArray(redoStack)) redoStack = [];
+      if (typeof updateUndoButton === 'function') updateUndoButton();
       updateAuditStatusUI();
       updateSaveButtonUI();
       try {
@@ -598,7 +628,7 @@ function exportToCSV() {
   a.href = url;
   a.download = `Planilla_Horarios_Christian_College_${currentSchoolYear}_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
   showToast(`📊 Planilla CSV (${currentSchoolYear}) descargada.`, 'success');
 }
 
@@ -610,7 +640,7 @@ function exportToJSON() {
   a.href = url;
   a.download = `Respaldo_Horarios_Christian_College_${currentSchoolYear}_${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
   showToast(`💾 Respaldo (${currentSchoolYear}) descargado.`, 'success');
 }
 
@@ -642,6 +672,12 @@ function importFromJSON(file) {
         updatedBy: authSession ? authSession.email : '',
         clientId: CLIENT_SESSION_ID
       };
+      if (typeof sanitizeLegacyDirectivaNotes === 'function') {
+        sanitizeLegacyDirectivaNotes(state.teachers);
+      }
+      if (typeof syncRequirementsFromAssignments === 'function') {
+        syncRequirementsFromAssignments();
+      }
       saveState();
       renderAll();
       showToast('📂 Respaldo validado y cargado correctamente.', 'success');

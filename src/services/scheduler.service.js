@@ -313,7 +313,7 @@ function scanAllConflicts() {
   const seen = {};
   for (const key in state.assignments) {
     const a = state.assignments[key];
-    const participants = [a.teacherId, a.coTeacherId].filter(Boolean);
+    const participants = [...new Set([a.teacherId, a.coTeacherId].filter(Boolean))];
     participants.forEach((tid) => {
       const teacher = state.teachers.find((t) => t.id === tid);
       if (teacher && teacher.isMultiCourseWorkshop) return;
@@ -658,8 +658,8 @@ function swapOrMoveSlotsInCourse(courseId, fromDay, fromPeriodId, toDay, toPerio
   if (Number(fromDay) === Number(toDay) && fromPeriodId === toPeriodId) return false;
 
   const targetPeriod = state.periods.find((p) => p.id === toPeriodId);
-  if (isPeriodDisabledOnDay(targetPeriod, toDay)) {
-    showToast('No se puede mover a un bloque inhabilitado.', 'warn');
+  if (!targetPeriod || targetPeriod.type === 'break' || isPeriodDisabledOnDay(targetPeriod, toDay)) {
+    showToast('No se puede mover a un bloque inhabilitado o recreo.', 'warn');
     return false;
   }
 
@@ -747,7 +747,8 @@ function assignRequirementToSlot(
   silent = false,
   overrideTeacherId = null,
   overrideCoTeacherId = undefined,
-  teacherSwitchMode = null
+  teacherSwitchMode = null,
+  skipSave = false
 ) {
   const course = state.courses.find((c) => c.id === courseId);
   if (!course) {
@@ -1014,8 +1015,8 @@ function assignRequirementToSlot(
         }
       }
     }
-    req.teacherId = teacher.id;
     if (canMigrateAll) {
+      req.teacherId = teacher.id;
       for (const k in state.assignments) {
         if (k === targetKey) continue;
         if (state.assignments[k].reqId === req.id) {
@@ -1045,7 +1046,9 @@ function assignRequirementToSlot(
     room: (req.room || '').trim()
   };
 
-  syncRequirementsFromAssignments(courseId);
+  if (!skipSave) {
+    syncRequirementsFromAssignments(courseId);
+  }
 
   if (!silent && req.room) {
     const roomClash = findRoomConflict(req.room, dayIndex, periodId, courseId);
@@ -1073,7 +1076,9 @@ function assignRequirementToSlot(
     }
   }
 
-  saveState();
+  if (!skipSave) {
+    saveState();
+  }
   return true;
 }
 
@@ -1248,12 +1253,13 @@ function assignDirectCourseSubjectTeacher(
         isManualPlan: false
       };
       state.requirements.push(req);
+      // Mostrar cualquier error real (topón, no disponible, límite 38h) antes de revertir el requerimiento temporal
       const okNew = assignRequirementToSlot(courseId, dayIndex, periodId, req.id, true, teacher.id, coTeacherId);
       if (!okNew) {
+        assignRequirementToSlot(courseId, dayIndex, periodId, req.id, false, teacher.id, coTeacherId);
         const snap = undoStack.pop();
         if (snap) state = JSON.parse(snap);
         updateUndoButton();
-        assignRequirementToSlot(courseId, dayIndex, periodId, req.id, false, teacher.id, coTeacherId);
         return false;
       }
       notifyTeacherHoursLimitProgress(teacher, getAssignedHoursForTeacher(teacher.id));
@@ -1261,7 +1267,6 @@ function assignDirectCourseSubjectTeacher(
         const coT = state.teachers.find((t) => t.id === coTeacherId);
         if (coT) notifyTeacherHoursLimitProgress(coT, getAssignedHoursForTeacher(coT.id));
       }
-      saveState();
       return true;
     }
   }
@@ -1505,7 +1510,9 @@ function autoScheduleForCourse(courseId, notify = true) {
           req.id,
           true,
           bestSlot.teacherId,
-          req.coTeacherId || null
+          req.coTeacherId || null,
+          null,
+          true
         );
         if (ok) {
           addedCount++;
@@ -1517,6 +1524,11 @@ function autoScheduleForCourse(courseId, notify = true) {
         break;
       }
     }
+  }
+
+  if (addedCount > 0) {
+    syncRequirementsFromAssignments(courseId);
+    saveState();
   }
 
   const totalRequired = courseReqs.reduce((acc, r) => acc + Number(r.hoursPerWeek), 0);
@@ -2114,7 +2126,9 @@ function autoScheduleAllCourses(notify = true) {
         req.id,
         true,
         bestSlot.teacherId,
-        req.coTeacherId || null
+        req.coTeacherId || null,
+        null,
+        true
       );
       if (!ok) break;
       addedHere++;
@@ -2358,14 +2372,16 @@ function autoScheduleAllCourses(notify = true) {
       if (occ) {
         removeWork(k);
         tabu.set(`${occ.reqId}__${s.day}__${s.periodId}`, iter + 15);
-        unplaced.push(reqById.get(occ.reqId));
+        const occReq = reqById.get(occ.reqId);
+        if (occReq) unplaced.push(occReq);
       }
       for (const cl of clashes) {
         const ck = slotKey(cl.courseId, cl.dayIndex, cl.periodId);
         if (working[ck]) {
           removeWork(ck);
           tabu.set(`${cl.reqId}__${cl.dayIndex}__${cl.periodId}`, iter + 15);
-          unplaced.push(reqById.get(cl.reqId));
+          const clReq = reqById.get(cl.reqId);
+          if (clReq) unplaced.push(clReq);
         }
       }
       addWork(makeWorkAssign(req, s.day, s.periodId));
@@ -2462,6 +2478,11 @@ function autoScheduleAllCourses(notify = true) {
         0
       );
     }
+  }
+
+  if (totalAdded > 0) {
+    state.courses.forEach((c) => syncRequirementsFromAssignments(c.id));
+    saveState();
   }
 
   renderAll();

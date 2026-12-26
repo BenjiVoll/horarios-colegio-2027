@@ -33,9 +33,6 @@
         <img src="assets/img/logo-colegio.png" alt="Christian College Logo" class="auth-logo" />
         <h2>Christian College</h2>
         <p class="auth-subtitle">Acceso Institucional — Dirección y Jefatura de UTP</p>
-        <div class="auth-security-badge">
-          🔒 Conexión Encriptada · Firebase Authentication &amp; Reglas Seguras
-        </div>
       </div>
 
       <form id="authLoginForm" class="auth-form" autocomplete="on">
@@ -84,7 +81,7 @@
       </form>
 
       <div class="auth-card-footer">
-        <span>Acceso exclusivo para personal directivo autorizado · Cierre automático por inactividad (60 min)</span>
+        <span>Acceso exclusivo para personal directivo autorizado</span>
       </div>
     </div>
   </div>
@@ -143,6 +140,15 @@
       </div>
 
       <div class="topbar-secondary-actions" id="topbarSecondaryActions">
+        <button
+          class="btn btn-outline-light btn-sm"
+          id="btnOpenTentativeModal"
+          type="button"
+          title="Simulador en paralelo: ingresa horas por profesor, asignatura y cursos para generar un horario tentativo sin tocar el oficial"
+        >
+          🧪 Horario Tentativo
+        </button>
+
         <!-- Menú Unificado de Exportación -->
         <div class="dropdown-wrap" id="exportDropdownWrap">
           <button
@@ -1092,13 +1098,22 @@
         <div class="form-group" style="margin-bottom:0.9rem;">
           <label for="pdfDocTypeSelect"><strong>1. ¿Qué documento deseas exportar a PDF?</strong></label>
           <select id="pdfDocTypeSelect" class="form-control" style="margin-top:0.35rem; font-weight:600;">
-            <option value="course_single">🏫 Horario de un Curso específico (1 página exacta)</option>
-            <option value="course_all">📚 Todos los Cursos: 1º a 8º Básico (1 curso por página)</option>
-            <option value="teacher_single">👨‍🏫 Ficha y Horario Individual de un Profesor</option>
-            <option value="teacher_all">🗂️ Carpeta Docente Completa: Todos los Profesores (1 docente por página)</option>
-            <option value="panorama_day">🗓️ Panorama Diario: Todos los Cursos en paralelo</option>
-            <option value="panorama_week">📊 Sábana General Semanal (Matriz 38 bloques × 8 cursos)</option>
-            <option value="workload_65_35">📑 Cuadro Oficial de Carga Horaria Docente (Ley 65/35, SEP y PIE)</option>
+            <optgroup label="Formatos Oficiales UTP">
+              <option value="teacher_ficha_single" data-sub="Un profesor · Carga horaria 65/35, marcaje y horario semanal" data-badge="2 págs.">📋 Ficha y Horario Docente</option>
+              <option value="teacher_ficha_all" data-sub="Todos los profesores · Ficha de carga y horario por docente" data-badge="2 págs. c/u">📁 Carpeta Docente Completa</option>
+              <option value="course_vertical_single" data-sub="Un curso · Asignaturas, profesores y horario para sala o apoderados" data-badge="1 pág.">🏫 Horario de Curso Vertical</option>
+              <option value="course_vertical_all" data-sub="1º a 8º Básico · Un horario vertical por página" data-badge="Vertical">📚 Todos los Cursos Verticales</option>
+              <option value="teachers_daily_matrix" data-sub="Vista UTP e Inspectoría · Ubicación por bloque de cada docente" data-badge="Horizontal">🔎 Planilla Diaria de Docentes</option>
+            </optgroup>
+            <optgroup label="Formatos Clásicos y Sábanas">
+              <option value="course_single" data-sub="Un curso · Vista clásica en hoja apaisada" data-badge="1 pág.">🗓️ Horario de Curso Horizontal</option>
+              <option value="course_all" data-sub="1º a 8º Básico · Formato horizontal clásico" data-badge="Horizontal">🗂️ Todos los Cursos Horizontales</option>
+              <option value="teacher_single" data-sub="Un profesor · Resumen 65/35 y horario en una sola hoja" data-badge="1 pág.">👨‍🏫 Horario Docente Compacto</option>
+              <option value="teacher_all" data-sub="Todos los profesores · Una hoja horizontal por docente" data-badge="Horizontal">📑 Carpeta Docente Compacta</option>
+              <option value="panorama_day" data-sub="Comparativa paralela de cursos con control de topones" data-badge="Horizontal">📊 Panorama Diario de Cursos</option>
+              <option value="panorama_week" data-sub="Matriz completa de 38 bloques por curso" data-badge="Oficio">📋 Sábana General Semanal</option>
+              <option value="workload_65_35" data-sub="Resumen institucional de contrato, aula, SEP y PIE" data-badge="Reporte">⚖️ Cuadro de Carga Horaria 65/35</option>
+            </optgroup>
           </select>
         </div>
 
@@ -1239,6 +1254,66 @@
           <div class="form-group">
             <label for="teacherNonTeachingInput">Actividades no lectivas (35%)</label>
             <input type="text" id="teacherNonTeachingInput" class="form-control" placeholder="Ej: Planificación | Consejo Profesores | Atención Apoderados" />
+          </div>
+
+          <div class="teacher-shift-box">
+            <div class="teacher-shift-header">
+              <div>
+                <strong>🕒 Horario de Marcaje / Jornada (Máx. 18:00)</strong>
+                <small>Opcional · Se muestra en el PDF Docente y define la franja 15:40–18:00 (PIE / Planificación).</small>
+              </div>
+              <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-xs" id="btnSuggestTeacherShift" title="Calcular ingreso y salida sugeridos según contrato y tope 18:00">
+                  ⚡ Sugerir según contrato
+                </button>
+                <button type="button" class="btn btn-outline btn-xs" id="btnClearTeacherShift" title="Limpiar horas de marcaje">
+                  🧹 Limpiar
+                </button>
+              </div>
+            </div>
+            <table class="teacher-shift-table">
+              <thead>
+                <tr>
+                  <th>Día</th>
+                  <th>Ingreso</th>
+                  <th>Salida (máx. 18:00)</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Lunes</strong></td>
+                  <td><input type="time" class="form-control form-control-sm teacher-shift-time" data-shift-day="0" data-shift-field="start" max="18:00" /></td>
+                  <td><input type="time" class="form-control form-control-sm teacher-shift-time" data-shift-day="0" data-shift-field="end" max="18:00" /></td>
+                  <td class="shift-day-total" data-shift-total="0">—</td>
+                </tr>
+                <tr>
+                  <td><strong>Martes</strong></td>
+                  <td><input type="time" class="form-control form-control-sm teacher-shift-time" data-shift-day="1" data-shift-field="start" max="18:00" /></td>
+                  <td><input type="time" class="form-control form-control-sm teacher-shift-time" data-shift-day="1" data-shift-field="end" max="18:00" /></td>
+                  <td class="shift-day-total" data-shift-total="1">—</td>
+                </tr>
+                <tr>
+                  <td><strong>Miércoles</strong></td>
+                  <td><input type="time" class="form-control form-control-sm teacher-shift-time" data-shift-day="2" data-shift-field="start" max="18:00" /></td>
+                  <td><input type="time" class="form-control form-control-sm teacher-shift-time" data-shift-day="2" data-shift-field="end" max="18:00" /></td>
+                  <td class="shift-day-total" data-shift-total="2">—</td>
+                </tr>
+                <tr>
+                  <td><strong>Jueves</strong></td>
+                  <td><input type="time" class="form-control form-control-sm teacher-shift-time" data-shift-day="3" data-shift-field="start" max="18:00" /></td>
+                  <td><input type="time" class="form-control form-control-sm teacher-shift-time" data-shift-day="3" data-shift-field="end" max="18:00" /></td>
+                  <td class="shift-day-total" data-shift-total="3">—</td>
+                </tr>
+                <tr>
+                  <td><strong>Viernes</strong></td>
+                  <td><input type="time" class="form-control form-control-sm teacher-shift-time" data-shift-day="4" data-shift-field="start" max="18:00" /></td>
+                  <td><input type="time" class="form-control form-control-sm teacher-shift-time" data-shift-day="4" data-shift-field="end" max="18:00" /></td>
+                  <td class="shift-day-total" data-shift-total="4">—</td>
+                </tr>
+              </tbody>
+            </table>
+            <div id="teacherShiftSummaryBar" class="teacher-shift-summary">Sin horario de marcaje configurado (saldrá en blanco en el PDF).</div>
           </div>
         </div>
         <div class="modal-footer" style="justify-content:flex-end; gap:0.5rem;">
@@ -1381,6 +1456,196 @@
     </div>
   </div>
 
+  <!-- Modal Generador de Horario Tentativo (Simulador en Paralelo) -->
+  <div id="tentativeSchedulerModal" class="modal-backdrop hidden no-print">
+    <div class="modal-dialog" style="max-width:920px;">
+      <div class="modal-header">
+        <h3>🧪 Generador de Horario Tentativo (Borrador en Paralelo)</h3>
+        <button class="modal-close" id="btnCloseTentativeModal" type="button">✕</button>
+      </div>
+      <div class="modal-body form-stack" style="gap:0.75rem;">
+        <p class="helper-text" style="padding:0;">
+          Arma y simula un horario tentativo ingresando <strong>profesor, asignatura, curso(s) y horas</strong>. Todo ocurre en un borrador paralelo <strong>sin modificar el horario oficial</strong> hasta que decidas aplicarlo.
+        </p>
+
+        <div class="modal-mode-tabs" id="tentativeStepTabs">
+          <button type="button" class="modal-mode-tab active" data-tent-step="auto">
+            ⚡ Auto-Generar Todo (1 clic)
+          </button>
+          <button type="button" class="modal-mode-tab" data-tent-step="config">
+            ✏️ Ajustar Horas por Profesor
+          </button>
+          <button type="button" class="modal-mode-tab" data-tent-step="preview">
+            🗓️ Vista Previa Tentativa
+          </button>
+        </div>
+
+        <!-- PESTAÑA RÁPIDA: AUTO-GENERAR HORAS + HORARIO COMPLETO EN 1 CLIC -->
+        <div id="tentativeAutoPanel" class="form-stack" style="gap:0.7rem;">
+          <div class="tent-auto-hero">
+            <div class="tent-auto-hero-text">
+              <strong>Generación Automática Total (1º a 8º Básico)</strong>
+              <p>
+                Sin escribir horas a mano: el sistema lee la <strong>malla curricular (38 hrs/curso)</strong> y tu <strong>nómina docente</strong> (jefaturas, especialidades y contratos), reparte automáticamente las horas por profesor y genera <strong>3 propuestas completas</strong> con 0 topones para que elijas la mejor.
+              </p>
+            </div>
+            <div class="tent-auto-options">
+              <label class="tent-auto-check">
+                <input type="checkbox" id="tentAutoRespect65" checked />
+                <span>Priorizar límite legal 65/35 al repartir horas</span>
+              </label>
+              <label class="tent-auto-check">
+                <input type="checkbox" id="tentAutoCoreMorning" checked />
+                <span>Lenguaje y Matemática en bloques de mañana</span>
+              </label>
+              <label class="tent-auto-check">
+                <input type="checkbox" id="tentAutoRespectUnavail" checked />
+                <span>Respetar bloqueos de disponibilidad docente</span>
+              </label>
+            </div>
+            <div class="tent-auto-cta">
+              <button type="button" class="btn btn-primary btn-sm" id="btnAutoGenerateFullSchool">
+                ⚡ Auto-Generar Horas y 3 Propuestas de Horario
+              </button>
+            </div>
+          </div>
+
+          <div id="tentAutoProposalsWrap" class="hidden">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.45rem;">
+              <strong style="font-size:0.83rem; color:#1e293b;">Propuestas generadas (haz clic en una para seleccionarla):</strong>
+              <button type="button" class="btn btn-outline btn-xs" id="btnAutoGoToPreview">
+                👁️ Ver Grilla de la Propuesta Elegida →
+              </button>
+            </div>
+            <div id="tentAutoProposalsGrid" class="tent-proposals-grid"></div>
+          </div>
+
+          <div id="tentAutoTeacherHoursWrap" class="hidden">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.35rem;">
+              <strong style="font-size:0.83rem; color:#1e293b;">Horas generadas automáticamente por profesor:</strong>
+              <button type="button" class="btn btn-outline btn-xs" id="btnAutoTweakHours">
+                ✏️ Retocar manualmente
+              </button>
+            </div>
+            <div id="tentAutoTeacherHoursTable"></div>
+          </div>
+        </div>
+
+        <!-- PASO 1: CONFIGURACIÓN DE CARGA (VISTA SIMPLE PROFESOR -> CLASES) -->
+        <div id="tentativeConfigPanel" class="form-stack hidden" style="gap:0.65rem;">
+          <div class="tent-top-actions-row">
+            <div id="tentativeCourseSummaryBar" class="tent-course-summary-bar" style="flex:1;"></div>
+            <div style="display:flex; gap:0.35rem; flex-shrink:0;">
+              <button type="button" class="btn btn-outline btn-xs" id="btnTentSyncFromCurrent" title="Copiar las horas del horario actual">
+                🔄 Cargar actual
+              </button>
+              <button type="button" class="btn btn-outline btn-xs" id="btnTentClearDraft" title="Vaciar todo el borrador para empezar de cero">
+                🧹 Empezar de cero
+              </button>
+            </div>
+          </div>
+
+          <div class="tent-master-detail">
+            <!-- Columna izquierda: lista de profesores -->
+            <div class="tent-sidebar-teachers">
+              <div class="tent-sidebar-search">
+                <input
+                  type="search"
+                  id="tentTeacherSearchInput"
+                  class="form-control form-control-sm"
+                  placeholder="🔍 Buscar profesor..."
+                  autocomplete="off"
+                />
+              </div>
+              <div id="tentativeTeacherSidebarList" class="tent-teacher-list-scroll"></div>
+            </div>
+
+            <!-- Columna derecha: clases del profesor elegido + agregar rápido -->
+            <div class="tent-detail-panel">
+              <div id="tentativeSelectedTeacherHeader" class="tent-detail-header"></div>
+              <div id="tentativeSelectedTeacherRows" class="tent-detail-rows"></div>
+
+              <div class="tent-quick-add-card">
+                <div class="tent-quick-add-title">＋ Agregar asignatura a este profesor</div>
+                <div class="tent-quick-add-row">
+                  <div class="form-group" style="flex:1; min-width:170px;">
+                    <label for="tentSubjectSelect">Asignatura</label>
+                    <select id="tentSubjectSelect" class="form-control form-control-sm"></select>
+                  </div>
+                  <div class="form-group" style="width:95px;">
+                    <label for="tentHoursInput">Hrs / sem.</label>
+                    <input type="number" id="tentHoursInput" class="form-control form-control-sm" min="1" max="20" value="4" />
+                  </div>
+                </div>
+
+                <div id="tentCustomSubjectGroup" class="form-group hidden" style="margin-top:0.45rem;">
+                  <label for="tentCustomSubjectInput">Nombre de la asignatura</label>
+                  <input type="text" id="tentCustomSubjectInput" class="form-control form-control-sm" placeholder="Ej: TALLER DE ROBÓTICA" maxlength="50" />
+                </div>
+
+                <div class="tent-courses-row">
+                  <div class="tent-courses-header">
+                    <span class="tent-courses-label">¿En qué curso(s)?</span>
+                    <div class="tent-preset-btns">
+                      <button type="button" class="btn btn-outline btn-xs" id="btnTentPresetC1">1º–4º</button>
+                      <button type="button" class="btn btn-outline btn-xs" id="btnTentPresetC2">5º–8º</button>
+                      <button type="button" class="btn btn-outline btn-xs" id="btnTentPresetAll">Todos</button>
+                      <button type="button" class="btn btn-outline btn-xs" id="btnTentPresetNone">Ninguno</button>
+                    </div>
+                  </div>
+                  <div id="tentCourseChipsWrap" class="tent-course-chips-wrap"></div>
+                </div>
+
+                <div style="margin-top:0.65rem; display:flex; justify-content:flex-end;">
+                  <button type="button" class="btn btn-primary btn-sm" id="btnAddTentativeLoad">
+                    ＋ Agregar clases
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PASO 2: PREVISUALIZACIÓN DEL HORARIO TENTATIVO -->
+        <div id="tentativePreviewPanel" class="form-stack hidden" style="gap:0.7rem;">
+          <div id="tentativePreviewKpis" class="tent-kpis-grid"></div>
+          <div id="tentativeUnplacedNotice" class="tent-unplaced-notice hidden"></div>
+
+          <div class="tent-preview-toolbar">
+            <div class="segmented-control" id="tentPreviewModeBtns">
+              <button type="button" class="seg-btn active" data-preview-mode="course">🏫 Por Curso</button>
+              <button type="button" class="seg-btn" data-preview-mode="teacher">👨‍🏫 Por Profesor</button>
+            </div>
+            <div style="flex:1; min-width:220px; max-width:340px;">
+              <select id="tentPreviewTargetSelect" class="form-control form-control-sm"></select>
+            </div>
+            <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" id="btnTentRegenerateVariant" title="Generar otra combinación válida con 0 topones">
+                🎲 Otra Variante
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" id="btnTentExportPdf" title="Ver PDF de este borrador sin sobrescribir el horario oficial">
+                📄 PDF Borrador
+              </button>
+            </div>
+          </div>
+
+          <div id="tentativePreviewGrid"></div>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+        <button class="btn btn-outline btn-sm" id="btnCancelTentativeModal" type="button">Cerrar</button>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" id="btnRunTentativeSolver" type="button">
+            ✨ Generar Horario Tentativo
+          </button>
+          <button class="btn btn-success btn-sm" id="btnApplyTentativeOfficial" type="button" style="background:#059669; color:#fff; border-color:#059669;">
+            ✅ Aplicar al Horario Oficial
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal Crear / Clonar Nuevo Año Escolar -->
   <div id="newSchoolYearModal" class="modal-backdrop hidden no-print">
     <div class="modal-dialog" style="max-width:480px;">
@@ -1429,6 +1694,7 @@
   <script src="src/services/auth.service.js"></script>
   <script src="src/services/storage.service.js"></script>
   <script src="src/services/scheduler.service.js"></script>
+  <script src="src/services/tentative.service.js"></script>
   <script src="src/services/pdf.service.js"></script>
   <script src="src/controllers/ui.controller.js"></script>
   <script src="src/controllers/events.controller.js"></script>

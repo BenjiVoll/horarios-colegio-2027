@@ -17,7 +17,7 @@ async function signInWithEmailPassword(email, password, remember = true) {
     })
   });
 
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const errCode = data && data.error && data.error.message ? data.error.message : `HTTP_${res.status}`;
     throw new Error(translateFirebaseAuthError(errCode));
@@ -52,17 +52,23 @@ async function refreshIdToken() {
 
   refreshingTokenPromise = (async () => {
     try {
+      const prevSession = { ...authSession };
       const endpoint = `https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(apiKey)}`;
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(authSession.refreshToken)}`
+        body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(prevSession.refreshToken)}`
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.id_token) {
         const errCode = data && data.error && (data.error.message || data.error) ? (data.error.message || data.error) : 'TOKEN_REFRESH_FAILED';
         throw new Error(errCode);
+      }
+
+      // Evitar resucitar sesión si el usuario cerró sesión mientras el refresh estaba en vuelo
+      if (!authSession || authSession.localId !== prevSession.localId) {
+        throw new Error('SESSION_CANCELLED');
       }
 
       const expiresInSec = Number(data.expires_in || 3600);
@@ -70,11 +76,12 @@ async function refreshIdToken() {
         {
           ...authSession,
           idToken: data.id_token,
-          refreshToken: data.refresh_token || authSession.refreshToken,
-          localId: data.user_id || authSession.localId,
+          refreshToken: data.refresh_token || prevSession.refreshToken,
+          localId: data.user_id || prevSession.localId,
           expiresAt: Date.now() + expiresInSec * 1000
         },
-        authSession.remember !== false
+        authSession.remember !== false,
+        { preserveActivity: true }
       );
       return authSession.idToken;
     } finally {
@@ -101,7 +108,7 @@ async function sendPasswordResetEmail(email) {
       email: email.trim()
     })
   });
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const errCode = data && data.error && data.error.message ? data.error.message : `HTTP_${res.status}`;
     throw new Error(translateFirebaseAuthError(errCode));

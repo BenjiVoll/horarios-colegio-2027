@@ -57,6 +57,162 @@ function updateUndoButton() {
   }
 }
 
+const MAX_TEACHER_EXIT_MINUTES = 18 * 60; // Tope máximo de salida docente: 18:00 hrs
+
+function parseTimeToMinutes(hhmm) {
+  const m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+function formatMinutesToHHMM(totalMins) {
+  const safe = Math.max(0, Math.round(Number(totalMins || 0)));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function calculateShiftDayMinutes(dayShift) {
+  if (!dayShift || !dayShift.start || !dayShift.end) return 0;
+  const s = parseTimeToMinutes(dayShift.start);
+  const e = parseTimeToMinutes(dayShift.end);
+  if (s === null || e === null || e <= s) return 0;
+  return e - s;
+}
+
+function calculateShiftWeeklyMinutes(workShift) {
+  if (!workShift || typeof workShift !== 'object') return 0;
+  let total = 0;
+  for (let d = 0; d < 5; d++) {
+    total += calculateShiftDayMinutes(workShift[d] || workShift[String(d)]);
+  }
+  return total;
+}
+
+function hasConfiguredWorkShift(workShift) {
+  if (!workShift || typeof workShift !== 'object') return false;
+  for (let d = 0; d < 5; d++) {
+    const ds = workShift[d] || workShift[String(d)];
+    if (ds && ds.start && ds.end) return true;
+  }
+  return false;
+}
+
+/**
+ * Sugiere automáticamente un horario de marcaje (Lun–Vie) según horas de contrato
+ * respetando el tramo en aula del profesor y el tope máximo de salida a las 18:00.
+ */
+function suggestWorkShiftForTeacher(teacherId, contractChrono = 38) {
+  const targetMins = Math.max(60, Math.round(Number(contractChrono || 38) * 60));
+  const defaultStart = 8 * 60 + 15; // 08:15
+  const friBaseEnd = 14 * 60; // 14:00
+  const monThuBaseEnd = 15 * 60 + 40; // 15:40
+
+  // Detectar tramo mínimo real en aula por día si el docente ya existe en el horario
+  const classPeriods = (typeof state !== 'undefined' && Array.isArray(state.periods) ? state.periods : []).filter(
+    (p) => p.type !== 'break'
+  );
+  const dayStart = [defaultStart, defaultStart, defaultStart, defaultStart, defaultStart];
+  const dayMinEnd = [defaultStart, defaultStart, defaultStart, defaultStart, defaultStart];
+  const hasClassOnDay = [false, false, false, false, false];
+
+  if (teacherId && typeof findTeacherAssignmentsAtSlot === 'function') {
+    for (let d = 0; d < 5; d++) {
+      classPeriods.forEach((p) => {
+        if (typeof isPeriodDisabledOnDay === 'function' && isPeriodDisabledOnDay(p, d)) return;
+        const slots = findTeacherAssignmentsAtSlot(teacherId, d, p.id);
+        if (slots.length > 0) {
+          hasClassOnDay[d] = true;
+          const stStr = d === 4 && p.friStart && p.friStart !== '—' ? p.friStart : p.start;
+          const enStr = d === 4 && p.friEnd && p.friEnd !== '—' ? p.friEnd : p.end;
+          const stM = parseTimeToMinutes(stStr);
+          const enM = parseTimeToMinutes(enStr);
+          if (stM !== null && stM < dayStart[d]) dayStart[d] = stM;
+          if (enM !== null && enM > dayMinEnd[d]) dayMinEnd[d] = enM;
+        }
+      });
+    }
+  }
+
+  // Determinar días activos (si tiene contrato >= 30h, Lun–Vie; si < 30h, usar días con clases o Lun–Vie proporcional)
+  const activeDays = [0, 1, 2, 3, 4];
+  const dayEnd = activeDays.map((d) => {
+    if (hasClassOnDay[d]) return Math.min(MAX_TEACHER_EXIT_MINUTES, dayMinEnd[d]);
+    return d === 4 ? friBaseEnd : Math.min(monThuBaseEnd, defaultStart + Math.floor(targetMins / 5));
+  });
+
+  // Ajustar si ya superó o le falta respecto al contrato
+  const currentTotal = () => activeDays.reduce((acc, d) => acc + Math.max(0, dayEnd[d] - dayStart[d]), 0);
+
+  // Si falta tiempo para llegar al contrato, repartir primero en Lun–Jue hasta 18:00 y luego Viernes hasta 18:00
+  let diff = targetMins - currentTotal();
+  const expandOrder = [0, 1, 2, 3, 4];
+  let safety = 0;
+  while (diff > 0 && safety < 200) {
+    safety++;
+    const expandable = expandOrder.filter((d) => dayEnd[d] < MAX_TEACHER_EXIT_MINUTES);
+    if (expandable.length === 0) break;
+    // Priorizar Lun–Jue antes de extender el viernes más allá de las 14:15
+    const monThuExp = expandable.filter((d) => d < 4);
+    const pool = monThuExp.length > 0 ? monThuExp : expandable;
+    const step = Math.max(5, Math.min(15, Math.ceil(diff / pool.length)));
+    for (const d of pool) {
+      if (diff <= 0) break;
+      const room = MAX_TEACHER_EXIT_MINUTES - dayEnd[d];
+      const add = Math.min(room, diff, step);
+      dayEnd[d] += add;
+      diff -= add;
+    }
+  }
+
+  // Si sobró tiempo respecto al contrato (contratos cortos), recortar en días sin clases o después del último bloque en aula
+  diff = currentTotal() - targetMins;
+  safety = 0;
+  while (diff > 0 && safety < 200) {
+    safety++;
+    const shrinkable = [4, 3, 2, 1, 0].filter((d) => {
+      const floor = hasClassOnDay[d] ? dayMinEnd[d] : dayStart[d];
+      return dayEnd[d] > floor;
+    });
+    if (shrinkable.length === 0) break;
+    const step = Math.max(5, Math.min(15, Math.ceil(diff / shrinkable.length)));
+    for (const d of shrinkable) {
+      if (diff <= 0) break;
+      const floor = hasClassOnDay[d] ? dayMinEnd[d] : dayStart[d];
+      const cut = Math.min(dayEnd[d] - floor, diff, step);
+      dayEnd[d] -= cut;
+      diff -= cut;
+    }
+  }
+
+  const result = {};
+  for (let d = 0; d < 5; d++) {
+    if (dayEnd[d] > dayStart[d]) {
+      result[d] = {
+        start: formatMinutesToHHMM(dayStart[d]),
+        end: formatMinutesToHHMM(Math.min(MAX_TEACHER_EXIT_MINUTES, dayEnd[d]))
+      };
+    } else {
+      result[d] = { start: '', end: '' };
+    }
+  }
+  return result;
+}
+
+function debounce(fn, waitMs = 150) {
+  let timer = null;
+  return function debounced(...args) {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      fn.apply(this, args);
+    }, waitMs);
+  };
+}
+
 function uid(prefix = 'id') {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -450,17 +606,25 @@ function buildRichOptionDescriptor(opt, compactTrigger = false) {
     };
   }
 
-  // 5. Opción genérica o vacía
+  // 5. Opción genérica o vacía (con soporte opcional de data-sub y data-badge)
   const isPlaceholder = rawVal === '' && /^[—\-]|Sin\s+|Todos\s+|Copiar\s+/i.test(rawText);
+  const customSub = !compactTrigger && opt?.dataset?.sub ? String(opt.dataset.sub).trim() : '';
+  const customBadge = !compactTrigger && opt?.dataset?.badge ? String(opt.dataset.badge).trim() : '';
+  const subHtml = customSub ? `<span class="cc-rs-sub">${escapeHtml(customSub)}</span>` : '';
+  const badgeHtml = customBadge ? `<span class="cc-rs-pill cc-rs-pill-hrs">${escapeHtml(customBadge)}</span>` : '';
   return {
     html: `
       <span class="cc-rs-item-left">
-        <span class="cc-rs-label ${isPlaceholder ? 'cc-rs-muted' : ''}">${escapeHtml(
-          isDisabled ? `${rawText}` : rawText
-        )}</span>
+        <span class="cc-rs-text-col">
+          <span class="cc-rs-label ${isPlaceholder ? 'cc-rs-muted' : ''}">${escapeHtml(
+            isDisabled ? `${rawText}` : rawText
+          )}</span>
+          ${subHtml}
+        </span>
       </span>
+      ${badgeHtml ? `<span class="cc-rs-item-right">${badgeHtml}</span>` : ''}
     `,
-    searchKey: normalizeTextForMatch(rawText)
+    searchKey: normalizeTextForMatch(`${rawText} ${opt?.dataset?.sub || ''} ${opt?.dataset?.badge || ''}`)
   };
 }
 
@@ -538,6 +702,13 @@ function openRichSelectMenu(selectEl) {
 
   const opts = Array.from(selectEl.options || []);
   const showSearch = opts.length >= 7;
+  const cachedEntries = opts.map((opt, idx) => ({
+    opt,
+    idx,
+    desc: buildRichOptionDescriptor(opt, false),
+    groupLabel:
+      opt.parentElement && opt.parentElement.tagName === 'OPTGROUP' ? String(opt.parentElement.label || '').trim() : ''
+  }));
 
   portal.innerHTML = `
     ${
@@ -552,16 +723,43 @@ function openRichSelectMenu(selectEl) {
 
   const listEl = portal.querySelector('.cc-rs-options-scroll');
   const searchInput = portal.querySelector('.cc-rs-search-input');
+  let highlightedPos = -1;
+
+  const getEnabledButtons = () => Array.from(listEl.querySelectorAll('.cc-rs-option:not(:disabled)'));
+
+  const setHighlight = (nextPos, shouldScroll = true) => {
+    const enabled = getEnabledButtons();
+    enabled.forEach((btn) => btn.classList.remove('is-highlighted'));
+    if (enabled.length === 0) {
+      highlightedPos = -1;
+      return;
+    }
+    const clamped = ((nextPos % enabled.length) + enabled.length) % enabled.length;
+    highlightedPos = clamped;
+    const targetBtn = enabled[clamped];
+    targetBtn.classList.add('is-highlighted');
+    if (shouldScroll && typeof targetBtn.scrollIntoView === 'function') {
+      targetBtn.scrollIntoView({ block: 'nearest' });
+    }
+  };
 
   const renderFilteredOptions = (filterQuery = '') => {
     const normQ = normalizeTextForMatch(filterQuery);
     listEl.innerHTML = '';
     let visibleCount = 0;
+    let lastGroupLabel = null;
 
-    opts.forEach((opt, idx) => {
-      const desc = buildRichOptionDescriptor(opt, false);
+    cachedEntries.forEach(({ opt, idx, desc, groupLabel }) => {
       if (normQ && !desc.searchKey.includes(normQ)) return;
       visibleCount++;
+
+      if (groupLabel && groupLabel !== lastGroupLabel) {
+        lastGroupLabel = groupLabel;
+        const groupEl = document.createElement('div');
+        groupEl.className = 'cc-rs-group-header';
+        groupEl.textContent = groupLabel;
+        listEl.appendChild(groupEl);
+      }
 
       const isSelected = idx === selectEl.selectedIndex;
       const itemBtn = document.createElement('button');
@@ -585,6 +783,7 @@ function openRichSelectMenu(selectEl) {
         selectEl.value = opt.value;
         updateRichSelectTrigger(selectEl);
         closeActiveRichSelect();
+        triggerBtn.focus();
         if (changed && typeof Event === 'function') {
           selectEl.dispatchEvent(new Event('change', { bubbles: true }));
         }
@@ -595,7 +794,13 @@ function openRichSelectMenu(selectEl) {
 
     if (visibleCount === 0) {
       listEl.innerHTML = `<div class="cc-rs-empty">Sin coincidencias para "${escapeHtml(filterQuery)}"</div>`;
+      highlightedPos = -1;
+      return;
     }
+
+    const enabled = getEnabledButtons();
+    const selIdx = enabled.findIndex((btn) => btn.classList.contains('is-selected'));
+    setHighlight(selIdx >= 0 ? selIdx : 0, false);
   };
 
   renderFilteredOptions('');
@@ -603,7 +808,31 @@ function openRichSelectMenu(selectEl) {
   portal.classList.remove('hidden');
   wrapper.classList.add('is-open');
   triggerBtn.setAttribute('aria-expanded', 'true');
-  activeRichSelectState = { selectEl, wrapper, triggerBtn };
+  activeRichSelectState = {
+    selectEl,
+    wrapper,
+    triggerBtn,
+    handleKeydown(e) {
+      const enabled = getEnabledButtons();
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (enabled.length > 0) setHighlight(highlightedPos + 1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (enabled.length > 0) setHighlight(highlightedPos - 1);
+      } else if (e.key === 'Home' && document.activeElement !== searchInput) {
+        e.preventDefault();
+        if (enabled.length > 0) setHighlight(0);
+      } else if (e.key === 'End' && document.activeElement !== searchInput) {
+        e.preventDefault();
+        if (enabled.length > 0) setHighlight(enabled.length - 1);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const targetBtn = enabled[highlightedPos] || enabled[0];
+        if (targetBtn) targetBtn.click();
+      }
+    }
+  };
 
   positionRichSelectPortal(triggerBtn, portal);
 
@@ -616,17 +845,6 @@ function openRichSelectMenu(selectEl) {
     searchInput.addEventListener('input', (e) => {
       renderFilteredOptions(e.target.value || '');
     });
-    searchInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        closeActiveRichSelect();
-        triggerBtn.focus();
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        const firstEnabled = listEl.querySelector('.cc-rs-option:not(:disabled)');
-        if (firstEnabled) firstEnabled.click();
-      }
-    });
     if ((window.innerWidth || 1024) > 768) {
       setTimeout(() => searchInput.focus(), 15);
     }
@@ -636,6 +854,24 @@ function openRichSelectMenu(selectEl) {
 function bindGlobalRichSelectEventsOnce() {
   if (richSelectGlobalBound || !isRichSelectDomSupported()) return;
   richSelectGlobalBound = true;
+
+  // Si el usuario hace clic en el <label for="..."> sobre un selector enriquecido, abrir el menú personalizado en lugar del <select> nativo oculto
+  document.addEventListener('click', (e) => {
+    const label = e.target && typeof e.target.closest === 'function' ? e.target.closest('label[for]') : null;
+    if (!label) return;
+    const forId = label.getAttribute('for');
+    if (!forId) return;
+    const targetEl = document.getElementById(forId);
+    if (targetEl && targetEl.tagName === 'SELECT' && targetEl._ccRichTrigger) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (!targetEl.disabled) {
+        targetEl._ccRichTrigger.focus();
+        openRichSelectMenu(targetEl);
+      }
+    }
+  });
 
   document.addEventListener('click', (e) => {
     if (!activeRichSelectState) return;
@@ -650,22 +886,45 @@ function bindGlobalRichSelectEventsOnce() {
     if (activeRichSelectState) closeActiveRichSelect();
   });
 
+  let scrollRafPending = false;
   window.addEventListener(
     'scroll',
     (e) => {
       if (!activeRichSelectState) return;
       const portal = document.getElementById('ccRichSelectPortal');
       if (portal && e.target && portal.contains(e.target)) return;
-      positionRichSelectPortal(activeRichSelectState.triggerBtn, portal);
+      if (scrollRafPending) return;
+      scrollRafPending = true;
+      const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 16);
+      raf(() => {
+        scrollRafPending = false;
+        if (!activeRichSelectState) return;
+        const p = document.getElementById('ccRichSelectPortal');
+        if (p) positionRichSelectPortal(activeRichSelectState.triggerBtn, p);
+      });
     },
     true
   );
 
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && activeRichSelectState) {
-      closeActiveRichSelect();
-    }
-  });
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (!activeRichSelectState) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        const prevTrigger = activeRichSelectState.triggerBtn;
+        closeActiveRichSelect();
+        if (prevTrigger && typeof prevTrigger.focus === 'function') prevTrigger.focus();
+        return;
+      }
+      if (typeof activeRichSelectState.handleKeydown === 'function') {
+        activeRichSelectState.handleKeydown(e);
+      }
+    },
+    true
+  );
 }
 
 function enhanceRichSelect(selectEl) {
@@ -701,6 +960,8 @@ function enhanceRichSelect(selectEl) {
     wrapper.appendChild(selectEl);
     wrapper.appendChild(triggerBtn);
     selectEl.classList.add('cc-rs-native-hidden');
+    selectEl.setAttribute('tabindex', '-1');
+    selectEl.setAttribute('aria-hidden', 'true');
 
     selectEl._ccRichWrapper = wrapper;
     selectEl._ccRichTrigger = triggerBtn;
@@ -709,6 +970,13 @@ function enhanceRichSelect(selectEl) {
       e.preventDefault();
       e.stopPropagation();
       openRichSelectMenu(selectEl);
+    });
+
+    triggerBtn.addEventListener('keydown', (e) => {
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !activeRichSelectState) {
+        e.preventDefault();
+        openRichSelectMenu(selectEl);
+      }
     });
 
     selectEl.addEventListener('change', () => {

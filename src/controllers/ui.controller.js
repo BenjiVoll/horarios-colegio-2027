@@ -42,8 +42,12 @@ function renderAll(forceAllTabs = false) {
     if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
     return;
   }
-  renderTabById(getActiveTabId());
-  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
+  const activeTabId = getActiveTabId();
+  renderTabById(activeTabId);
+  if (typeof refreshAllRichSelects === 'function') {
+    const activePanel = document.getElementById(activeTabId);
+    if (activePanel) refreshAllRichSelects(activePanel);
+  }
 }
 
 function ensureValidSelections() {
@@ -559,6 +563,12 @@ function renderLiveTeacherHoursSidebar() {
       toolbarBadge.textContent = '';
       toolbarBadge.classList.add('hidden');
     }
+  }
+
+  // Si el modal de horas docentes está oculto, omitir reconstrucción de DOM y listeners hasta que se abra
+  const hoursModalEl = document.getElementById('teacherHoursModal');
+  if (hoursModalEl && hoursModalEl.classList.contains('hidden')) {
+    return;
   }
 
   // Actualizar contadores de chips de filtro dentro del modal
@@ -1845,7 +1855,7 @@ function renderUnifiedWeeklySabana(container) {
         </td>
       `;
     });
-    body += `<td><strong>${countAssigned}/38</strong></td></tr>`;
+    body += `<td><strong>${countAssigned}/${columns.length}</strong></td></tr>`;
   });
   body += `</tbody>`;
 
@@ -2563,6 +2573,19 @@ function renderTeachersManagementTab() {
   const query = (document.getElementById('searchTeacherInput')?.value || '').trim().toLowerCase();
   tbody.innerHTML = '';
 
+  // Precalcular resúmenes una sola vez en O(T) para KPIs, filtro, ordenamiento y tabla
+  const summaryByTeacherId = new Map();
+  const pctByTeacherId = new Map();
+  state.teachers.forEach((t) => {
+    const summary = getTeacherWeeklyTargetSummary(t);
+    summaryByTeacherId.set(t.id, summary);
+    const otherL = Number(t.otherLectivasHours || 0);
+    const sepH = Number(t.sepHours || 0);
+    const aulaChrono = ((summary.assigned + otherL + sepH) * 45) / 60;
+    const contract = Number(t.contractChrono || 38);
+    pctByTeacherId.set(t.id, contract > 0 ? Math.round((aulaChrono / contract) * 100) : 0);
+  });
+
   const regularTeachers = state.teachers.filter((t) => !t.isMultiCourseWorkshop);
   let ok65Count = 0;
   let over65Count = 0;
@@ -2572,17 +2595,13 @@ function renderTeachersManagementTab() {
   let totalGapsAll = 0;
 
   regularTeachers.forEach((t) => {
-    const summary = getTeacherWeeklyTargetSummary(t);
+    const summary = summaryByTeacherId.get(t.id);
     if (summary.assigned > 0) teachersWithHours++;
     if (summary.missing > 0) {
       teachersMissingCount++;
       totalMissingBlocksAll += summary.missing;
     }
-    const otherL = Number(t.otherLectivasHours || 0);
-    const sepH = Number(t.sepHours || 0);
-    const aulaChrono = ((summary.assigned + otherL + sepH) * 45) / 60;
-    const contract = Number(t.contractChrono || 38);
-    const pct = contract > 0 ? Math.round((aulaChrono / contract) * 100) : 0;
+    const pct = pctByTeacherId.get(t.id) || 0;
     if (pct > 66) over65Count++;
     else ok65Count++;
     totalGapsAll += calculateTeacherGaps(t.id).totalGaps;
@@ -2642,12 +2661,8 @@ function renderTeachersManagementTab() {
       if (!matchesQuery) return false;
 
       if (activeFilter === 'ALL') return true;
-      const summary = getTeacherWeeklyTargetSummary(t);
-      const otherL = Number(t.otherLectivasHours || 0);
-      const sepH = Number(t.sepHours || 0);
-      const aulaChrono = ((summary.assigned + otherL + sepH) * 45) / 60;
-      const contract = Number(t.contractChrono || 38);
-      const pct = contract > 0 ? Math.round((aulaChrono / contract) * 100) : 0;
+      const summary = summaryByTeacherId.get(t.id);
+      const pct = pctByTeacherId.get(t.id) || 0;
 
       if (activeFilter === 'MISSING_HOURS') return !t.isMultiCourseWorkshop && summary.missing > 0;
       if (activeFilter === 'COMPLETE_HOURS') return !t.isMultiCourseWorkshop && summary.missing === 0 && summary.assigned > 0;
@@ -2656,9 +2671,9 @@ function renderTeachersManagementTab() {
       return true;
     })
     .sort((a, b) => {
-      const sa = getTeacherWeeklyTargetSummary(a);
-      const sb = getTeacherWeeklyTargetSummary(b);
       if (activeFilter === 'MISSING_HOURS') {
+        const sa = summaryByTeacherId.get(a.id);
+        const sb = summaryByTeacherId.get(b.id);
         return sb.missing - sa.missing || a.name.localeCompare(b.name);
       }
       return a.name.localeCompare(b.name);
@@ -2670,7 +2685,7 @@ function renderTeachersManagementTab() {
   }
 
   filtered.forEach((t) => {
-    const summary = getTeacherWeeklyTargetSummary(t);
+    const summary = summaryByTeacherId.get(t.id);
     const scheduledCourses = summary.assigned;
     const breakdown = getTeacherCourseSubjectBreakdown(t.id).filter((b) => b.assignedHours > 0);
     const otherLectivas = Number(t.otherLectivasHours || 0);
@@ -2797,6 +2812,9 @@ function renderTeachersManagementTab() {
       const nonTeachInput = document.getElementById('teacherNonTeachingInput');
       if (nonTeachInput) nonTeachInput.value = t.nonTeachingDetail || '';
       document.getElementById('teacherColorInput').value = t.color;
+      if (typeof populateTeacherWorkShiftInputs === 'function') {
+        populateTeacherWorkShiftInputs(t.workShift || null);
+      }
       const tfModal = document.getElementById('teacherFormModal');
       if (tfModal) tfModal.classList.remove('hidden');
       if (typeof updateTeacherFormLiveRatioPreview === 'function') updateTeacherFormLiveRatioPreview();
@@ -3394,6 +3412,101 @@ function updateTeacherFormLiveRatioPreview() {
   `;
 }
 
+function populateTeacherWorkShiftInputs(workShift = null) {
+  for (let d = 0; d < 5; d++) {
+    const startEl = document.querySelector(`.teacher-shift-time[data-shift-day="${d}"][data-shift-field="start"]`);
+    const endEl = document.querySelector(`.teacher-shift-time[data-shift-day="${d}"][data-shift-field="end"]`);
+    const ds = workShift && (workShift[d] || workShift[String(d)]);
+    if (startEl) startEl.value = ds && ds.start ? ds.start : '';
+    if (endEl) endEl.value = ds && ds.end ? ds.end : '';
+  }
+  updateTeacherWorkShiftSummary();
+}
+
+function readTeacherWorkShiftInputs() {
+  const shift = {};
+  let anyFilled = false;
+  let errorMsg = '';
+
+  for (let d = 0; d < 5; d++) {
+    const startEl = document.querySelector(`.teacher-shift-time[data-shift-day="${d}"][data-shift-field="start"]`);
+    const endEl = document.querySelector(`.teacher-shift-time[data-shift-day="${d}"][data-shift-field="end"]`);
+    const start = (startEl ? startEl.value : '').trim();
+    const end = (endEl ? endEl.value : '').trim();
+    if (!start && !end) {
+      shift[d] = { start: '', end: '' };
+      continue;
+    }
+    anyFilled = true;
+    const sMin = parseTimeToMinutes(start);
+    const eMin = parseTimeToMinutes(end);
+    const dayName = DAYS[d]?.name || `Día ${d + 1}`;
+    if (sMin === null || eMin === null) {
+      errorMsg = `Completa ingreso y salida válidos para el día ${dayName} (o deja ambos vacíos).`;
+      break;
+    }
+    if (eMin > MAX_TEACHER_EXIT_MINUTES) {
+      errorMsg = `La hora de salida del día ${dayName} (${end}) supera el tope máximo permitido de las 18:00.`;
+      break;
+    }
+    if (eMin <= sMin) {
+      errorMsg = `La salida del día ${dayName} debe ser posterior a la hora de ingreso.`;
+      break;
+    }
+    shift[d] = { start, end };
+  }
+
+  return { ok: !errorMsg, error: errorMsg, workShift: anyFilled ? shift : null };
+}
+
+function updateTeacherWorkShiftSummary() {
+  const summaryEl = document.getElementById('teacherShiftSummaryBar');
+  const contractHrs = Number(document.getElementById('teacherContractChronoInput')?.value || 38);
+  let totalMins = 0;
+  let hasOver18 = false;
+  let hasAny = false;
+
+  for (let d = 0; d < 5; d++) {
+    const startEl = document.querySelector(`.teacher-shift-time[data-shift-day="${d}"][data-shift-field="start"]`);
+    const endEl = document.querySelector(`.teacher-shift-time[data-shift-day="${d}"][data-shift-field="end"]`);
+    const totalCell = document.querySelector(`.shift-day-total[data-shift-total="${d}"]`);
+    const start = (startEl ? startEl.value : '').trim();
+    const end = (endEl ? endEl.value : '').trim();
+    const sMin = parseTimeToMinutes(start);
+    const eMin = parseTimeToMinutes(end);
+
+    if (eMin !== null && eMin > MAX_TEACHER_EXIT_MINUTES) hasOver18 = true;
+    if (sMin !== null && eMin !== null && eMin > sMin) {
+      const dm = eMin - sMin;
+      totalMins += dm;
+      hasAny = true;
+      if (totalCell) totalCell.textContent = formatMinutesToHHMM(dm);
+    } else {
+      if (totalCell) totalCell.textContent = start || end ? '!' : '—';
+    }
+  }
+
+  if (!summaryEl) return;
+  if (!hasAny) {
+    summaryEl.className = 'teacher-shift-summary';
+    summaryEl.textContent = 'Sin horario de marcaje configurado (saldrá en blanco en el PDF).';
+    return;
+  }
+  const targetMins = Math.round(contractHrs * 60);
+  const diffMins = totalMins - targetMins;
+  if (hasOver18) {
+    summaryEl.className = 'teacher-shift-summary is-error';
+    summaryEl.innerHTML = `⛔ Hay un día con salida posterior a las <strong>18:00</strong> (tope máximo permitido).`;
+  } else if (Math.abs(diffMins) <= 15) {
+    summaryEl.className = 'teacher-shift-summary is-ok';
+    summaryEl.innerHTML = `✅ Total jornada semanal: <strong>${formatMinutesToHHMM(totalMins)} hrs</strong> (cuadra con contrato de ${contractHrs}h).`;
+  } else {
+    summaryEl.className = 'teacher-shift-summary is-warn';
+    const diffTxt = diffMins > 0 ? `+${formatMinutesToHHMM(diffMins)} sobre contrato` : `faltan ${formatMinutesToHHMM(Math.abs(diffMins))} para ${contractHrs}h`;
+    summaryEl.innerHTML = `🕒 Total jornada semanal: <strong>${formatMinutesToHHMM(totalMins)} hrs</strong> (${diffTxt}).`;
+  }
+}
+
 function resetTeacherForm() {
   document.getElementById('teacherFormTitle').textContent = 'Agregar Nuevo Profesor(a)';
   document.getElementById('teacherIdInput').value = '';
@@ -3409,6 +3522,14 @@ function resetTeacherForm() {
   document.getElementById('teacherSepDetailInput').value = '';
   const nonTeachEl = document.getElementById('teacherNonTeachingInput');
   if (nonTeachEl) nonTeachEl.value = '';
+  const colorEl = document.getElementById('teacherColorInput');
+  if (colorEl) colorEl.value = '#2563eb';
+  populateTeacherWorkShiftInputs(null);
+  const formEl = document.getElementById('teacherForm');
+  if (formEl) {
+    formEl.querySelectorAll('.input-invalid').forEach((el) => el.classList.remove('input-invalid'));
+    formEl.querySelectorAll('.is-invalid').forEach((el) => el.classList.remove('is-invalid'));
+  }
   updateTeacherFormLiveRatioPreview();
   const tfModal = document.getElementById('teacherFormModal');
   if (tfModal) tfModal.classList.add('hidden');
@@ -3425,10 +3546,15 @@ function resetRequirementForm() {
   document.getElementById('reqHoursInput').value = '4';
   const roomInput = document.getElementById('reqRoomInput');
   if (roomInput) roomInput.value = '';
+  const reqFormEl = document.getElementById('requirementForm');
+  if (reqFormEl) {
+    reqFormEl.querySelectorAll('.input-invalid').forEach((el) => el.classList.remove('input-invalid'));
+    reqFormEl.querySelectorAll('.is-invalid').forEach((el) => el.classList.remove('is-invalid'));
+  }
   document.getElementById('btnSaveRequirement').textContent = '+ Guardar';
   document.getElementById('btnCancelReqEdit').classList.add('hidden');
   syncSecondTeacherFieldVisibility();
-  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
+  if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects(reqFormEl || undefined);
 }
 
 /**
@@ -4227,6 +4353,10 @@ function renderLeaveReplacementPlan() {
       renderLeaveReplacementPlan();
     });
   });
+
+  if (typeof refreshAllRichSelects === 'function') {
+    refreshAllRichSelects(container);
+  }
 }
 
 function copyLeaveReplacementPlanWhatsApp(savedLeaveId = null) {
@@ -4370,6 +4500,7 @@ function renderFreeTeachersResults() {
 
   container.querySelectorAll('.btn-jump-free-teacher').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (typeof closeActiveRichSelect === 'function') closeActiveRichSelect();
       ui.activeViewTeacherId = btn.dataset.tid;
       document.getElementById('freeTeachersModal').classList.add('hidden');
       switchTab('tab-profesor-vista');

@@ -11,6 +11,12 @@ function loadStoredAuthSession() {
     if (!rawSession) return null;
     const parsed = JSON.parse(rawSession);
     if (parsed && parsed.idToken && parsed.refreshToken && parsed.email) {
+      const lastAct = Number(parsed.lastActivityAt || 0);
+      if (lastAct > 0 && Date.now() - lastAct > SESSION_INACTIVITY_LIMIT_MS) {
+        sessionStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+        localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+        return null;
+      }
       return parsed;
     }
   } catch (err) {
@@ -19,11 +25,16 @@ function loadStoredAuthSession() {
   return null;
 }
 
-function saveAuthSession(sessionObj, remember = true) {
+function saveAuthSession(sessionObj, remember = true, options = {}) {
+  const preserveActivity = Boolean(options && options.preserveActivity);
+  const nextActivityAt =
+    preserveActivity && sessionObj && sessionObj.lastActivityAt
+      ? Number(sessionObj.lastActivityAt)
+      : Date.now();
   authSession = {
     ...sessionObj,
     remember: Boolean(remember),
-    lastActivityAt: Date.now()
+    lastActivityAt: nextActivityAt
   };
   try {
     const serialized = JSON.stringify(authSession);
@@ -41,6 +52,9 @@ function saveAuthSession(sessionObj, remember = true) {
 function clearAuthSession() {
   document.documentElement.classList.remove('has-stored-session');
   authSession = null;
+  if (typeof cancelPendingAutoSave === 'function') {
+    cancelPendingAutoSave();
+  }
   if (tokenRefreshTimer) {
     clearInterval(tokenRefreshTimer);
     tokenRefreshTimer = null;
@@ -130,6 +144,13 @@ async function authenticatedDatabaseFetch(endpointUrl, options = {}, extraQuery 
       if (extraQuery) retryParts.push(extraQuery);
       res = await fetch(`${endpointUrl}${separator}${retryParts.join('&')}`, options);
     } catch (refreshErr) {
+      const isNetworkErr =
+        refreshErr &&
+        (refreshErr.name === 'TypeError' ||
+          /failed to fetch|network|load failed|abort/i.test(String(refreshErr.message || '')));
+      if (isNetworkErr) {
+        throw refreshErr;
+      }
       lockApplicationUI('Tu sesión ha expirado. Por favor inicia sesión nuevamente.');
       throw new Error('SESSION_EXPIRED');
     }
@@ -138,8 +159,24 @@ async function authenticatedDatabaseFetch(endpointUrl, options = {}, extraQuery 
   return res;
 }
 
+let lastActivityPersistAt = 0;
+
 function resetInactivityWatchdog() {
   if (!isAuthenticated()) return;
+  const now = Date.now();
+  authSession.lastActivityAt = now;
+  if (now - lastActivityPersistAt >= 30000) {
+    lastActivityPersistAt = now;
+    try {
+      const serialized = JSON.stringify(authSession);
+      sessionStorage.setItem(AUTH_SESSION_STORAGE_KEY, serialized);
+      if (authSession.remember !== false) {
+        localStorage.setItem(AUTH_SESSION_STORAGE_KEY, serialized);
+      }
+    } catch (e) {
+      // noop
+    }
+  }
   if (inactivityTimer) clearTimeout(inactivityTimer);
   inactivityTimer = setTimeout(() => {
     if (isAuthenticated()) {
@@ -177,6 +214,7 @@ function unlockApplicationUI() {
 }
 
 function lockApplicationUI(reasonMessage = '') {
+  if (typeof closeActiveRichSelect === 'function') closeActiveRichSelect();
   document.documentElement.classList.remove('has-stored-session');
   clearAuthSession();
   document.body.classList.add('auth-locked');
