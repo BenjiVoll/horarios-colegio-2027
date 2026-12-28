@@ -82,6 +82,79 @@ async function waitForInFlightPush(maxWaitMs = 8000, stepMs = 120) {
   return !isPushingToCloud;
 }
 
+/**
+ * Migra talleres TE/TR guardados con un docente como titular al formato general:
+ * titular = EQUIPO TALLERES (t_taller) y el docente pasa a co-docente del bloque.
+ * Así el curso muestra el taller en general y cada docente conserva su carga.
+ * Devuelve la cantidad de registros convertidos.
+ */
+function migrateWorkshopsToGeneralFormat(targetState = state) {
+  if (!targetState || !Array.isArray(targetState.teachers) || !Array.isArray(targetState.requirements)) return 0;
+  const WORKSHOP_CODES = new Set(['TE', 'TR']);
+  let workshopTeacher = targetState.teachers.find((t) => t && t.isMultiCourseWorkshop);
+  const hasHumanWorkshop = targetState.requirements.some((r) => {
+    if (!r || !WORKSHOP_CODES.has(String(r.shortCode || '').toUpperCase())) return false;
+    const t = targetState.teachers.find((x) => x && x.id === r.teacherId);
+    return Boolean(t && !t.isMultiCourseWorkshop);
+  });
+  if (!hasHumanWorkshop) return 0;
+
+  if (!workshopTeacher) {
+    const seedTaller =
+      typeof getInstitutionalBaseData === 'function'
+        ? (getInstitutionalBaseData(false, false).teachers || []).find((t) => t && t.isMultiCourseWorkshop)
+        : null;
+    workshopTeacher = seedTaller
+      ? { ...seedTaller }
+      : {
+          id: 't_taller',
+          initials: 'T',
+          name: 'EQUIPO TALLERES SEP (1º y 2º CICLO)',
+          specialty: 'TALLER ELECTIVO (MARTES) Y ROTATIVO (JUEVES)',
+          maxHours: 32,
+          otherLectivasHours: 0,
+          sepHours: 0,
+          contractChrono: 32,
+          pieInfo: 'Simultáneo por Ciclo',
+          isMultiCourseWorkshop: true,
+          sepDetail: '',
+          nonTeachingDetail: '',
+          color: '#64748b'
+        };
+    targetState.teachers.push(workshopTeacher);
+  }
+  const wId = workshopTeacher.id;
+  const isHuman = (tid) => {
+    const t = targetState.teachers.find((x) => x && x.id === tid);
+    return Boolean(t && !t.isMultiCourseWorkshop);
+  };
+
+  let changed = 0;
+  const migratedReqIds = new Set();
+  targetState.requirements.forEach((r) => {
+    if (!r || !WORKSHOP_CODES.has(String(r.shortCode || '').toUpperCase())) return;
+    if (!isHuman(r.teacherId)) return;
+    if (r.coTeacherId && r.coTeacherId !== r.teacherId) return;
+    r.coTeacherId = r.teacherId;
+    r.hasConfiguredCoTeacher = true;
+    r.teacherId = wId;
+    migratedReqIds.add(r.id);
+    changed++;
+  });
+
+  const assigns = targetState.assignments && typeof targetState.assignments === 'object' ? targetState.assignments : {};
+  Object.values(assigns).forEach((a) => {
+    if (!a) return;
+    const isWorkshopSlot = migratedReqIds.has(a.reqId) || WORKSHOP_CODES.has(String(a.shortCode || '').toUpperCase());
+    if (!isWorkshopSlot || !isHuman(a.teacherId)) return;
+    if (a.coTeacherId && a.coTeacherId !== a.teacherId) return;
+    a.coTeacherId = a.teacherId;
+    a.teacherId = wId;
+    changed++;
+  });
+  return changed;
+}
+
 function sanitizeLegacyDirectivaNotes(teachersList) {
   if (!Array.isArray(teachersList)) return;
   const legacyPattern = /\s*Se ubican \d+h en horario \(\d+h pendientes para directiva[^)]*\)\.?/gi;
@@ -595,6 +668,7 @@ async function pullStateFromCloud(year = currentSchoolYear, options = { force: f
         clientId: cloudData.clientId || ''
       };
       sanitizeLegacyDirectivaNotes(state.teachers);
+      const migratedWorkshops = migrateWorkshopsToGeneralFormat(state);
       saveSyncedAtForYear(year, Number(state.updatedAt || 0));
       if (typeof syncRequirementsFromAssignments === 'function') {
         syncRequirementsFromAssignments();
@@ -614,7 +688,15 @@ async function pullStateFromCloud(year = currentSchoolYear, options = { force: f
         console.error(e);
       }
       renderAll();
-      if (!options.silent && !options.isInitial) {
+      if (migratedWorkshops > 0) {
+        // Persistir la conversión de talleres al formato general (se sube con el autoguardado)
+        saveState();
+        updateSaveButtonUI();
+        showToast(
+          '🎯 Talleres actualizados: ahora se muestran en general en cada curso y con su ciclo en la carga de cada docente. Se guardará automáticamente.',
+          'info'
+        );
+      } else if (!options.silent && !options.isInitial) {
         showToast('☁️ Horario sincronizado desde la nube.', 'info');
       }
     } else if (!hasUnsavedChanges && cloudUpdatedAt > 0 && cloudUpdatedAt === localUpdatedAt) {
@@ -792,6 +874,7 @@ function loadState(year = null) {
           clientId: parsed.clientId || CLIENT_SESSION_ID
         };
         sanitizeLegacyDirectivaNotes(state.teachers);
+        migrateWorkshopsToGeneralFormat(state);
         if (typeof syncRequirementsFromAssignments === 'function') {
           syncRequirementsFromAssignments();
         }
@@ -998,6 +1081,7 @@ function importFromJSON(file) {
       if (typeof sanitizeLegacyDirectivaNotes === 'function') {
         sanitizeLegacyDirectivaNotes(state.teachers);
       }
+      migrateWorkshopsToGeneralFormat(state);
       if (typeof syncRequirementsFromAssignments === 'function') {
         syncRequirementsFromAssignments();
       }
