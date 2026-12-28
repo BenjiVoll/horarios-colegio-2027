@@ -1,3 +1,47 @@
+function uiCheckGeneralWorkshop(item, teacherObj) {
+  if (!item) return false;
+  if (typeof isGeneralWorkshopAssignment === 'function') {
+    return isGeneralWorkshopAssignment(item);
+  }
+  const t = teacherObj || state.teachers.find((x) => x.id === item.teacherId);
+  return Boolean(t && t.isMultiCourseWorkshop);
+}
+
+function uiResolveWorkshopCycleLabel(courseId) {
+  if (typeof getWorkshopCycleLabel === 'function') {
+    return getWorkshopCycleLabel(courseId);
+  }
+  if (['c1', 'c2', 'c3', 'c4'].includes(courseId)) return '1º Ciclo (1º–4º)';
+  if (['c5', 'c6', 'c7', 'c8'].includes(courseId)) return '2º Ciclo (5º–8º)';
+  return 'Taller por Ciclo';
+}
+
+function uiResolveWorkshopCycleShort(courseId, fallback) {
+  if (['c1', 'c2', 'c3', 'c4'].includes(courseId)) return '1º Ciclo';
+  if (['c5', 'c6', 'c7', 'c8'].includes(courseId)) return '2º Ciclo';
+  return fallback;
+}
+
+function uiGetBreakdownWorkshopMeta(item, teacherId) {
+  const reqObj = item.reqId ? state.requirements.find((r) => r.id === item.reqId) : null;
+  const slotObj = !reqObj
+    ? Object.values(state.assignments).find(
+        (a) =>
+          a.courseId === item.courseId &&
+          (a.teacherId === teacherId || a.coTeacherId === teacherId) &&
+          (a.subject === item.subject || a.shortCode === item.shortCode)
+      )
+    : null;
+  const refItem = item.teacherId ? item : reqObj || slotObj;
+  const titularTeacher = refItem ? state.teachers.find((t) => t.id === refItem.teacherId) : null;
+  const isGenWorkshop = uiCheckGeneralWorkshop(refItem, titularTeacher);
+  return {
+    isGenWorkshop,
+    cycleLabel: uiResolveWorkshopCycleLabel(item.courseId),
+    cycleShort: uiResolveWorkshopCycleShort(item.courseId, item.courseShort || item.courseName)
+  };
+}
+
 function getActiveTabId() {
   const activePanel = document.querySelector('.tab-panel.active');
   return activePanel ? activePanel.id : 'tab-calendario';
@@ -917,9 +961,11 @@ function renderCourseCalendarGrid() {
 
       if (currentAssignment) {
         const assignedTeacher = state.teachers.find((t) => t.id === currentAssignment.teacherId);
-        const coTeacher = currentAssignment.coTeacherId
-          ? state.teachers.find((t) => t.id === currentAssignment.coTeacherId)
-          : null;
+        const isGenWorkshop = uiCheckGeneralWorkshop(currentAssignment, assignedTeacher);
+        const coTeacher =
+          !isGenWorkshop && currentAssignment.coTeacherId
+            ? state.teachers.find((t) => t.id === currentAssignment.coTeacherId)
+            : null;
         const color = assignedTeacher ? assignedTeacher.color : '#2563eb';
         const initials = assignedTeacher ? assignedTeacher.initials : '';
         const bg = hexToRgba(color, 0.15);
@@ -1738,7 +1784,9 @@ function renderSingleDayPanoramaTable(container, dayIndex) {
       const a = state.assignments[slotKey(course.id, dayIndex, period.id)];
       if (a) {
         const teacher = state.teachers.find((t) => t.id === a.teacherId);
-        const coTeacher = a.coTeacherId ? state.teachers.find((t) => t.id === a.coTeacherId) : null;
+        const isGenWorkshop = uiCheckGeneralWorkshop(a, teacher);
+        const coTeacher =
+          !isGenWorkshop && a.coTeacherId ? state.teachers.find((t) => t.id === a.coTeacherId) : null;
         const color = teacher ? teacher.color : '#2563eb';
         const bg = hexToRgba(color, 0.15);
         const isDuplicated =
@@ -1883,7 +1931,9 @@ function renderUnifiedWeeklySabana(container) {
     columns.forEach((col, colIdx) => {
       const a = state.assignments[slotKey(course.id, col.dayIndex, col.periodId)];
       const teacher = a ? state.teachers.find((t) => t.id === a.teacherId) : null;
-      const coTeacher = a && a.coTeacherId ? state.teachers.find((t) => t.id === a.coTeacherId) : null;
+      const isGenWorkshop = a ? uiCheckGeneralWorkshop(a, teacher) : false;
+      const coTeacher =
+        a && !isGenWorkshop && a.coTeacherId ? state.teachers.find((t) => t.id === a.coTeacherId) : null;
       const bg = teacher ? hexToRgba(teacher.color, 0.18) : 'transparent';
       const isConflict =
         a &&
@@ -2068,12 +2118,17 @@ function renderTeacherViewTab() {
         ? breakdown
             .map((item) => {
               const isSel = item.reqId && ui.selectedTeacherViewReqId === item.reqId;
+              const wsMeta = uiGetBreakdownWorkshopMeta(item, teacher.id);
+              const chipCourseLabel = wsMeta.isGenWorkshop ? wsMeta.cycleShort : item.courseShort;
+              const chipTitle = wsMeta.isGenWorkshop
+                ? `Haz clic para seguir ubicando bloques de ${escapeHtml(item.subject)} (${escapeHtml(wsMeta.cycleLabel)})`
+                : `Haz clic para seguir ubicando bloques de ${escapeHtml(item.subject)} en ${escapeHtml(item.courseName)}`;
               return `
                 <button type="button"
                         class="teacher-req-chip ${isSel ? 'selected' : ''} ${item.assignedHours > 0 ? 'done' : 'pending'}"
                         data-req-id="${escapeHtml(item.reqId)}"
-                        title="Haz clic para seguir ubicando bloques de ${escapeHtml(item.subject)} en ${escapeHtml(item.courseName)}">
-                  <strong>${escapeHtml(item.courseShort)}</strong> · ${escapeHtml(item.shortCode)}
+                        title="${chipTitle}">
+                  <strong>${escapeHtml(chipCourseLabel)}</strong> · ${escapeHtml(item.shortCode)}
                   <span class="chip-hrs">${item.assignedHours}h</span>
                 </button>
               `;
@@ -2285,13 +2340,19 @@ function renderTeacherViewTab() {
           .join(', ');
         const firstSubj = slots[0].subject || slots[0].shortCode;
         const firstSlot = slots[0];
+        const firstTitular = state.teachers.find((x) => x.id === firstSlot.teacherId);
+        const isGenWorkshop = uiCheckGeneralWorkshop(firstSlot, firstTitular);
         const isCoTeacherRole = firstSlot.coTeacherId === teacher.id && firstSlot.teacherId !== teacher.id;
+        const isCoGenWorkshop = isGenWorkshop && isCoTeacherRole;
+        const cycleLabel = isCoGenWorkshop ? uiResolveWorkshopCycleLabel(firstSlot.courseId) : '';
         const partnerTeacher = isCoTeacherRole
-          ? state.teachers.find((x) => x.id === firstSlot.teacherId)
+          ? firstTitular
           : firstSlot.coTeacherId
           ? state.teachers.find((x) => x.id === firstSlot.coTeacherId)
           : null;
-        const partnerNote = partnerTeacher
+        const partnerNote = isCoGenWorkshop
+          ? ''
+          : partnerTeacher
           ? isCoTeacherRole
             ? `<div class="block-coteacher">🤝 Apoyo SEP con ${escapeHtml(partnerTeacher.initials)}</div>`
             : `<div class="block-coteacher">🤝 + ${escapeHtml(partnerTeacher.initials)} (SEP)</div>`
@@ -2309,6 +2370,9 @@ function renderTeacherViewTab() {
               )} (${escapeHtml(tLeaveCov.shortDate)})</div>`
             : `<div class="block-leave-badge pending">🏥 Licencia (${escapeHtml(tLeaveCov.shortDate)})</div>`
           : '';
+        const courseOrCycleLine = isCoGenWorkshop
+          ? `<div class="block-teacher">🎯 <strong>${escapeHtml(cycleLabel)}</strong></div>`
+          : `<div class="block-teacher">🏫 Curso: <strong>${escapeHtml(coursesNames)}</strong></div>`;
         td.innerHTML = `
           <div class="assigned-block ${tLeaveCov ? 'has-active-leave' : ''}" style="border-left-color:${teacher.color}; background:${bg};" title="Haz clic para editar este bloque o ir a ${escapeHtml(coursesNames)}">
             ${
@@ -2321,7 +2385,7 @@ function renderTeacherViewTab() {
                 : ''
             }
             <div class="block-subject">${escapeHtml(firstSubj)}</div>
-            <div class="block-teacher">🏫 Curso: <strong>${escapeHtml(coursesNames)}</strong></div>
+            ${courseOrCycleLine}
             ${partnerNote}
             ${tLeaveBadge}
           </div>
@@ -3032,11 +3096,18 @@ function openTeacherDetailModal(teacherId) {
 
   const reqRows = breakdown
     .map((item) => {
+      const wsMeta = uiGetBreakdownWorkshopMeta(item, teacher.id);
+      const displayCourse = wsMeta.isGenWorkshop ? wsMeta.cycleShort : item.courseName;
       const dualTag = item.isDualTeacher ? ` <span class="palette-dual-badge">Compartido en curso (${item.coursePlanHours}h total)</span>` : '';
-      const sepRoleTag = item.isCoTeacherSep ? ` <span class="palette-dual-badge" style="background:#ccfbf1; color:#0f766e;">🤝 Apoyo SEP en sala</span>` : '';
+      const sepRoleTag =
+        wsMeta.isGenWorkshop && item.isCoTeacherSep
+          ? ` <span class="palette-dual-badge" style="background:#e0f2fe; color:#0369a1;">🎯 Taller ${escapeHtml(wsMeta.cycleLabel)}</span>`
+          : item.isCoTeacherSep
+          ? ` <span class="palette-dual-badge" style="background:#ccfbf1; color:#0f766e;">🤝 Apoyo SEP en sala</span>`
+          : '';
       return `
         <tr>
-          <td>${escapeHtml(item.subject)} — <strong>${escapeHtml(item.courseName)}</strong>${dualTag}${sepRoleTag}</td>
+          <td>${escapeHtml(item.subject)} — <strong>${escapeHtml(displayCourse)}</strong>${dualTag}${sepRoleTag}</td>
           <td><strong>${item.assignedHours} hrs pedag.</strong></td>
           <td>${((item.assignedHours * 45) / 60).toFixed(2)} hrs cron.</td>
         </tr>
@@ -3356,7 +3427,8 @@ function renderCoursesManagementTab() {
 
   reqs.forEach((r) => {
     const teacher1 = state.teachers.find((t) => t.id === r.teacherId);
-    const coTeacher = r.coTeacherId ? state.teachers.find((t) => t.id === r.coTeacherId) : null;
+    const isGenWorkshop = uiCheckGeneralWorkshop(r, teacher1);
+    const coTeacher = !isGenWorkshop && r.coTeacherId ? state.teachers.find((t) => t.id === r.coTeacherId) : null;
     const assigned = getAssignedHoursForRequirement(r.id);
     const coAssigned = coTeacher ? getAssignedCoTeacherHoursForRequirement(r.id, coTeacher.id) : 0;
     const isCoTeach34 = canCourseSubjectHaveCoTeacher34(selectedCourse || r.courseId, r.subject, r.shortCode);

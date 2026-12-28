@@ -208,7 +208,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       initials: 'T',
       name: 'EQUIPO TALLERES SEP (1º y 2º CICLO)',
       specialty: 'TALLER ELECTIVO (MARTES) Y ROTATIVO (JUEVES)',
-      maxHours: 16,
+      maxHours: 32,
       otherLectivasHours: 0,
       sepHours: 0,
       contractChrono: 32,
@@ -244,8 +244,8 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 4 },
       { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
       { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_kh', hoursPerWeek: 1 },
-      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_ac', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6'] },
-      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_ac', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p5', 'p6'] }
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', coTeacherId: 't_ac', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', coTeacherId: 't_ac', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p5', 'p6'] }
     ],
     c2: [
       { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ml', hoursPerWeek: 8 },
@@ -259,8 +259,8 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 4 },
       { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
       { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_ml', hoursPerWeek: 1 },
-      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_tc', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6'] },
-      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_tc', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p5', 'p6'] }
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', coTeacherId: 't_tc', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', coTeacherId: 't_tc', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p5', 'p6'] }
     ],
     c3: [
       { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_dj', hoursPerWeek: 8 },
@@ -274,8 +274,8 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 4 },
       { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
       { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_dj', hoursPerWeek: 1 },
-      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_vm', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6'] },
-      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_vm', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p5', 'p6'] }
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', coTeacherId: 't_vm', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p5', 'p6'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', coTeacherId: 't_vm', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p5', 'p6'] }
     ],
     c4: [
       { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ac', coTeacherId: 't_ff', coTeacherHours: 5, hoursPerWeek: 8 },
@@ -304,8 +304,8 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 2 },
       { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
       { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_ps', hoursPerWeek: 1 },
-      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_fa', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p7', 'p8'] },
-      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_ps', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p7', 'p8'] }
+      { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', coTeacherId: 't_fa', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p7', 'p8'] },
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', coTeacherId: 't_ps', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p7', 'p8'] }
     ],
     c6: [
       { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ff', hoursPerWeek: 6 },
@@ -320,7 +320,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
       { shortCode: 'ORI', subject: 'ORIENTACIÓN', teacherId: 't_mp', hoursPerWeek: 1 },
       { shortCode: 'TE', subject: 'TALLER ELECTIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 1, preferredPeriodIds: ['p7', 'p8'] },
-      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_ap', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p7', 'p8'] }
+      { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', coTeacherId: 't_ap', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p7', 'p8'] }
     ],
     c7: [
       { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ff', hoursPerWeek: 6 },

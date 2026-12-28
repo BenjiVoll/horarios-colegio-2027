@@ -23,6 +23,24 @@ const tentativeDraft = {
   variantSeed: 1
 };
 
+function tentCheckGeneralWorkshop(item, teacherByIdMap) {
+  if (!item) return false;
+  if (typeof isGeneralWorkshopAssignment === 'function') {
+    return isGeneralWorkshopAssignment(item, teacherByIdMap);
+  }
+  const t = teacherByIdMap ? teacherByIdMap.get(item.teacherId) : state.teachers.find((x) => x.id === item.teacherId);
+  return Boolean(t && t.isMultiCourseWorkshop);
+}
+
+function tentResolveWorkshopCycleLabel(courseId) {
+  if (typeof getWorkshopCycleLabel === 'function') {
+    return getWorkshopCycleLabel(courseId);
+  }
+  if (['c1', 'c2', 'c3', 'c4'].includes(courseId)) return '1º Ciclo (1º–4º)';
+  if (['c5', 'c6', 'c7', 'c8'].includes(courseId)) return '2º Ciclo (5º–8º)';
+  return 'Taller por Ciclo';
+}
+
 function resetTentativeDraft() {
   tentativeDraft.initialized = false;
   tentativeDraft.items = [];
@@ -1541,6 +1559,7 @@ function renderAutoProposalsUI() {
 
   // Renderizar tabla de horas generadas automáticamente por profesor
   const courseById = new Map(state.courses.map((c) => [c.id, c]));
+  const teacherById = new Map(state.teachers.map((x) => [x.id, x]));
   const items = tentativeDraft.items || [];
 
   const rowsHtml = state.teachers
@@ -1568,6 +1587,10 @@ function renderAutoProposalsUI() {
             it.coTeacherId === t.id && it.teacherId !== t.id && Number(it.coTeacherHours || 0) > 0
               ? Math.min(Number(it.hoursPerWeek || 0), Number(it.coTeacherHours))
               : Number(it.hoursPerWeek || 0);
+          if (tentCheckGeneralWorkshop(it, teacherById) && it.coTeacherId === t.id && it.teacherId !== t.id) {
+            const cycleTxt = ['c1', 'c2', 'c3', 'c4'].includes(it.courseId) ? '1º Ciclo' : '2º Ciclo';
+            return `${cycleTxt} ${it.shortCode}(${shownHrs}h)`;
+          }
           const coTag = it.coTeacherId === t.id && it.teacherId !== t.id ? ' Apoyo' : '';
           return `${c ? c.short : it.courseId} ${it.shortCode}(${shownHrs}h${coTag})`;
         })
@@ -2155,7 +2178,8 @@ function renderTentativePreview() {
         const a = tentativeDraft.assignments[slotKey(tentativeDraft.previewCourseId, day.index, period.id)];
         if (a) {
           const t = teacherById.get(a.teacherId);
-          const coT = a.coTeacherId ? teacherById.get(a.coTeacherId) : null;
+          const isGenWorkshop = tentCheckGeneralWorkshop(a, teacherById);
+          const coT = !isGenWorkshop && a.coTeacherId ? teacherById.get(a.coTeacherId) : null;
           const coRoleLabel = coT ? (coT.id === 't_ff' || coT.id === 't_tc' ? 'CRA' : 'SEP') : '';
           const color = t?.color || '#2563eb';
           cellsHtml += `
@@ -2184,10 +2208,18 @@ function renderTentativePreview() {
             .map((s) => courseById.get(s.courseId)?.short || s.courseId)
             .join('/');
           const isCoRole = slots.some((s) => s.coTeacherId === tid && s.teacherId !== tid);
-          const coSupportTxt = isCoRole ? `🤝 Apoyo ${tid === 't_ff' || tid === 't_tc' ? 'CRA' : 'SEP'}` : '';
+          const isCoGenWorkshop = tentCheckGeneralWorkshop(first, teacherById) && isCoRole;
+          const subjTopTxt = isCoGenWorkshop
+            ? `🎯 ${tentResolveWorkshopCycleLabel(first.courseId)}`
+            : coursesTxt;
+          const coSupportTxt = isCoGenWorkshop
+            ? ''
+            : isCoRole
+            ? `🤝 Apoyo ${tid === 't_ff' || tid === 't_tc' ? 'CRA' : 'SEP'}`
+            : '';
           cellsHtml += `
             <td class="tent-cell-filled" style="background:${hexToRgba(cColor, 0.15)}; border-left:3px solid ${escapeHtml(cColor)};">
-              <div class="tent-cell-subj">${escapeHtml(coursesTxt)}</div>
+              <div class="tent-cell-subj">${escapeHtml(subjTopTxt)}</div>
               <div class="tent-cell-sub">${escapeHtml(first.shortCode || first.subject)}</div>
               ${coSupportTxt ? `<div class="tent-co-pill">${escapeHtml(coSupportTxt)}</div>` : ''}
             </td>

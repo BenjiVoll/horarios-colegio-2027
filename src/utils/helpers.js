@@ -1130,4 +1130,21 @@ function refreshAllRichSelects(root = null) {
   selects.forEach((sel) => enhanceRichSelect(sel));
 }
 
+function isGeneralWorkshopAssignment(item, teacherByIdMap = null) {
+  if (!item || !item.teacherId) return false;
+  const t = teacherByIdMap
+    ? teacherByIdMap.get(item.teacherId)
+    : typeof state !== 'undefined' && Array.isArray(state.teachers)
+    ? state.teachers.find((x) => x && x.id === item.teacherId)
+    : null;
+  return Boolean(t && t.isMultiCourseWorkshop);
+}
+
+function getWorkshopCycleLabel(courseIdOrObj) {
+  const cid = typeof courseIdOrObj === 'string' ? courseIdOrObj : courseIdOrObj?.id || '';
+  if (['c1', 'c2', 'c3', 'c4'].includes(cid)) return '1º Ciclo (1º–4º)';
+  if (['c5', 'c6', 'c7', 'c8'].includes(cid)) return '2º Ciclo (5º–8º)';
+  return 'Taller por Ciclo';
+}
+
 

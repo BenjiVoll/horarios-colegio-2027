@@ -57,6 +57,21 @@ function hexToRgbArray(hex, tintFactor = 1) {
   ];
 }
 
+/**
+ * Indica si una asignación o requerimiento corresponde a un taller multi-curso general.
+ */
+function isPdfGeneralWorkshop(item) {
+  return Boolean(item && typeof isGeneralWorkshopAssignment === 'function' && isGeneralWorkshopAssignment(item));
+}
+
+/**
+ * Retorna la etiqueta de ciclo de taller en formato completo o corto ('1º Ciclo' / '2º Ciclo').
+ */
+function getPdfWorkshopCycleLabel(courseIdOrObj, shortOnly = false) {
+  const full = typeof getWorkshopCycleLabel === 'function' ? getWorkshopCycleLabel(courseIdOrObj) : 'Taller por Ciclo';
+  return shortOnly ? full.replace(/\s*\(.*?\)/, '').trim() : full;
+}
+
 const PDF_COURSE_PALETTE = [
   '#7c3aed', // 1º Violeta
   '#2563eb', // 2º Azul
@@ -628,7 +643,10 @@ function renderCourseSchedulePageInPdf(doc, course, logoDataUrl, config) {
       const a = state.assignments[slotKey(course.id, day.index, period.id)];
       if (a) {
         const teacher = state.teachers.find((t) => t.id === a.teacherId);
-        const coTeacher = a.coTeacherId ? state.teachers.find((t) => t.id === a.coTeacherId) : null;
+        const coTeacher =
+          !isPdfGeneralWorkshop(a) && a.coTeacherId
+            ? state.teachers.find((t) => t.id === a.coTeacherId)
+            : null;
         const req = state.requirements.find((r) => r.id === a.reqId);
         const cellColor = (req && req.color) || (teacher && teacher.color) || '#2563eb';
         const teacherLabel = teacher ? `${teacher.name} (${teacher.initials})` : 'Sin profesor';
@@ -747,7 +765,7 @@ function renderCourseSchedulePageInPdf(doc, course, logoDataUrl, config) {
               const t = state.teachers.find((x) => x.id === teacherIds[0]);
               teachersText = t ? t.name : 'S/P';
             }
-            if (item.coTeacherId) {
+            if (!isPdfGeneralWorkshop(item) && item.coTeacherId) {
               const coT = state.teachers.find((x) => x.id === item.coTeacherId);
               if (coT) teachersText += ` / ${coT.name}`;
             }
@@ -905,11 +923,15 @@ function renderTeacherSchedulePageInPdf(doc, teacher, logoDataUrl, config) {
 
       if (slots.length > 0) {
         const lines = slots.map((s) => {
+          if (isPdfGeneralWorkshop(s) && s.coTeacherId === teacher.id && s.teacherId !== teacher.id) {
+            const shortCycle = getPdfWorkshopCycleLabel(s.courseId, true);
+            return `${shortCycle} · ${s.subject} (Taller)`;
+          }
           const c = state.courses.find((x) => x.id === s.courseId);
           const roleNote = s.coTeacherId === teacher.id && s.teacherId !== teacher.id ? ' (Apoyo SEP)' : '';
           return `${c ? c.name : ''}: ${s.subject}${roleNote}`;
         });
-        row.push(lines.join('\n'));
+        row.push([...new Set(lines)].join('\n'));
         cellMetaMap[`${rowIdx}_${colIdx}`] = { color: teacher.color || '#2563eb' };
       } else if (isUnavail) {
         row.push('BLOQUEADO /\nNO DISPONIBLE');
@@ -1177,7 +1199,10 @@ function renderWeeklySabanaPageInPdf(doc, logoDataUrl, config) {
     columns.forEach((col, cIdx) => {
       const a = state.assignments[slotKey(course.id, col.dayIndex, col.periodId)];
       const teacher = a ? state.teachers.find((t) => t.id === a.teacherId) : null;
-      const coTeacher = a && a.coTeacherId ? state.teachers.find((t) => t.id === a.coTeacherId) : null;
+      const coTeacher =
+        a && !isPdfGeneralWorkshop(a) && a.coTeacherId
+          ? state.teachers.find((t) => t.id === a.coTeacherId)
+          : null;
       if (a) {
         assignedCount++;
         const subjCode = a.shortCode || a.subject.slice(0, 3).toUpperCase();
@@ -1626,11 +1651,20 @@ function renderTeacherFichaUtpInPdf(doc, teacher, logoDataUrl, config, skipFoote
   breakdown.forEach((b, idx) => {
     const hrsChrono = (b.assignedHours * 45) / 60;
     const hrLabel = b.assignedHours === 1 ? '1 hr' : `${b.assignedHours} hrs`;
+    const req = b.reqId ? state.requirements.find((r) => r.id === b.reqId) : null;
+    const sourceItem =
+      req ||
+      Object.values(state.assignments).find(
+        (a) => a.courseId === b.courseId && ((b.reqId && a.reqId === b.reqId) || a.subject === b.subject)
+      );
+    const isGenWorkshop = isPdfGeneralWorkshop(sourceItem) && b.isCoTeacherSep;
+    const courseLabel = isGenWorkshop ? getPdfWorkshopCycleLabel(b.courseId, true) : b.courseName;
+    const roleLabel = isGenWorkshop ? 'Taller' : b.isCoTeacherSep ? 'Co-docencia SEP' : 'Titular';
     lectivasRows.push([
       String(idx + 1),
       b.subject,
-      b.courseName,
-      b.isCoTeacherSep ? 'Co-docencia SEP' : 'Titular',
+      courseLabel,
+      roleLabel,
       hrLabel,
       formatDecimalHoursToHHMM(hrsChrono)
     ]);
@@ -1978,9 +2012,14 @@ function renderTeacherFichaUtpInPdf(doc, teacher, logoDataUrl, config, skipFoote
         const c = state.courses.find((x) => x.id === s.courseId);
         if (c) taughtCoursesMap.set(c.id, c);
         const isCo = s.coTeacherId === teacher.id && s.teacherId !== teacher.id;
-        const cLabel = c ? `${c.short} BÁSICO` : '';
         const subjShort = s.subject.length > 22 ? s.shortCode || s.subject.slice(0, 20) : s.subject;
-        row.push(`${cLabel}\n${subjShort}${isCo ? '\n(Apoyo SEP)' : ''}`);
+        if (isPdfGeneralWorkshop(s) && s.coTeacherId === teacher.id) {
+          const shortCycle = getPdfWorkshopCycleLabel(s.courseId, true);
+          row.push(`${shortCycle}\n${subjShort}\n(Taller)`);
+        } else {
+          const cLabel = c ? `${c.short} BÁSICO` : '';
+          row.push(`${cLabel}\n${subjShort}${isCo ? '\n(Apoyo SEP)' : ''}`);
+        }
         cellMeta[`${rowIdx}_${colIdx}`] = { color: getPdfCourseColor(s.courseId) };
       } else if (isUnavail) {
         row.push('NO DISPONIBLE');
@@ -2240,7 +2279,10 @@ function renderCourseVerticalPageInPdf(doc, course, logoDataUrl, config) {
 
     reqs.forEach((item, idx) => {
       const teacher = item.teacherId ? state.teachers.find((t) => t.id === item.teacherId) : null;
-      const coTeacher = item.coTeacherId ? state.teachers.find((t) => t.id === item.coTeacherId) : null;
+      const coTeacher =
+        !isPdfGeneralWorkshop(item) && item.coTeacherId
+          ? state.teachers.find((t) => t.id === item.coTeacherId)
+          : null;
       let teacherLabel = teacher ? teacher.name : 'Sin profesor';
       if (coTeacher) teacherLabel += `  /  ${coTeacher.name} (Co-doc.)`;
       const sColor = item.color || getPdfSubjectColor(item.shortCode, teacher?.color);
@@ -2600,10 +2642,15 @@ function renderTeachersDailyMatrixPageInPdf(doc, dayIndex, logoDataUrl, config) 
       } else if (slots.length === 1) {
         const s = slots[0];
         const c = state.courses.find((x) => x.id === s.courseId);
-        const cTag = c ? `${c.short} B` : '';
         const sc = s.shortCode || s.subject.slice(0, 4).toUpperCase();
         const isCo = s.coTeacherId === teacher.id && s.teacherId !== teacher.id;
-        row.push(`${cTag} · ${sc}${isCo ? '\n(SEP)' : ''}`);
+        if (isPdfGeneralWorkshop(s) && s.coTeacherId === teacher.id) {
+          const shortCycle = getPdfWorkshopCycleLabel(s.courseId, true);
+          row.push(`${shortCycle} · ${sc}\n(Taller)`);
+        } else {
+          const cTag = c ? `${c.short} B` : '';
+          row.push(`${cTag} · ${sc}${isCo ? '\n(SEP)' : ''}`);
+        }
         cellMeta[`${rIdx}_${tableColIdx}`] = { color: getPdfCourseColor(s.courseId) };
       } else if (isUnavail) {
         row.push('NO DISP.');
