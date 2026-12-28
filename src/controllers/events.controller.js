@@ -1,3 +1,153 @@
+function updateCourseMetaDraftFromDom() {
+  const course =
+    typeof ui !== 'undefined' && ui.selectedPlanCourseId
+      ? state.courses.find((c) => c.id === ui.selectedPlanCourseId)
+      : null;
+  if (!course) {
+    if (typeof ui !== 'undefined') ui.courseMetaDraft = null;
+    if (typeof syncCourseMetaSaveButtonUI === 'function') syncCourseMetaSaveButtonUI(false);
+    return;
+  }
+
+  const nameEl = document.getElementById('editCourseNameInput');
+  const headEl = document.getElementById('editCourseHeadTeacherSelect');
+  const asstEl = document.getElementById('editCourseAssistantInput');
+
+  const name = nameEl ? String(nameEl.value || '') : String(course.name || '');
+  const headTeacherId = headEl ? String(headEl.value || '') : String(course.headTeacherId || '');
+  const assistantName = asstEl ? String(asstEl.value || '') : String(course.assistantName || '');
+
+  const isDirty =
+    name !== String(course.name || '') ||
+    headTeacherId !== String(course.headTeacherId || '') ||
+    assistantName !== String(course.assistantName || '');
+
+  ui.courseMetaDraft = isDirty
+    ? {
+        courseId: course.id,
+        name,
+        headTeacherId,
+        assistantName
+      }
+    : null;
+
+  if (typeof syncCourseMetaSaveButtonUI === 'function') {
+    syncCourseMetaSaveButtonUI(isDirty);
+  }
+}
+
+async function saveCourseMetaChanges({ silentIfClean = false } = {}) {
+  if (typeof isAuthenticated === 'function' && !isAuthenticated()) {
+    if (typeof lockApplicationUI === 'function') {
+      lockApplicationUI('Debes iniciar sesión para realizar modificaciones.');
+    }
+    return false;
+  }
+
+  const course = state.courses.find((c) => c.id === ui.selectedPlanCourseId);
+  if (!course) {
+    ui.courseMetaDraft = null;
+    if (typeof syncCourseMetaSaveButtonUI === 'function') syncCourseMetaSaveButtonUI(false);
+    return true;
+  }
+
+  if (silentIfClean && (!ui.courseMetaDraft || ui.courseMetaDraft.courseId !== course.id)) {
+    if (ui.courseMetaDraft && ui.courseMetaDraft.courseId !== course.id) {
+      ui.courseMetaDraft = null;
+      if (typeof syncCourseMetaSaveButtonUI === 'function') syncCourseMetaSaveButtonUI(false);
+    }
+    return true;
+  }
+
+  const nameEl = document.getElementById('editCourseNameInput');
+  const headEl = document.getElementById('editCourseHeadTeacherSelect');
+  const asstEl = document.getElementById('editCourseAssistantInput');
+
+  const rawName = nameEl ? nameEl.value : ui.courseMetaDraft?.name ?? course.name ?? '';
+  const headTeacherId = String(
+    headEl ? headEl.value : ui.courseMetaDraft?.headTeacherId ?? course.headTeacherId ?? ''
+  ).trim();
+  const assistantName = String(
+    asstEl ? asstEl.value : ui.courseMetaDraft?.assistantName ?? course.assistantName ?? ''
+  )
+    .trim()
+    .slice(0, 50);
+
+  const oldName = String(course.name || '').trim();
+  const oldHeadId = String(course.headTeacherId || '');
+  const oldAssistant = String(course.assistantName || '').trim();
+
+  if (silentIfClean && String(rawName || '').trim() === oldName && headTeacherId === oldHeadId && assistantName === oldAssistant) {
+    ui.courseMetaDraft = null;
+    if (typeof syncCourseMetaSaveButtonUI === 'function') syncCourseMetaSaveButtonUI(false);
+    return true;
+  }
+
+  const nameValidation = validateCourseName(rawName, state.courses, course.id, 'editCourseNameInput');
+  if (!nameValidation.ok) {
+    markFieldInvalid(nameValidation.fieldId);
+    showToast(`⚠️ ${nameValidation.error}`, 'error');
+    return false;
+  }
+  const newName = nameValidation.value;
+
+  if (silentIfClean && newName === oldName && headTeacherId === oldHeadId && assistantName === oldAssistant) {
+    ui.courseMetaDraft = null;
+    if (typeof syncCourseMetaSaveButtonUI === 'function') syncCourseMetaSaveButtonUI(false);
+    return true;
+  }
+
+  if (headTeacherId && !state.teachers.some((t) => t.id === headTeacherId)) {
+    showToast('El profesor jefe seleccionado no es válido.', 'error');
+    return false;
+  }
+
+  const prevCourse = headTeacherId
+    ? state.courses.find((c) => c.id !== course.id && c.headTeacherId === headTeacherId)
+    : null;
+  if (prevCourse) {
+    const teacher = state.teachers.find((t) => t.id === headTeacherId);
+    const proceed = await askConfirmSwal({
+      title: '¿Trasladar Jefatura de Curso?',
+      html: `<strong>${escapeHtml(teacher ? teacher.name : 'Este docente')}</strong> ya es Profesor(a) Jefe de <strong>${escapeHtml(
+        prevCourse.name
+      )}</strong>.<br>Solo puede existir 1 Profesor(a) Jefe por curso. ¿Deseas quitarle la jefatura de ${escapeHtml(
+        prevCourse.name
+      )} y asignarlo(a) a <strong>${escapeHtml(newName)}</strong>?`,
+      icon: 'warning',
+      confirmText: 'Sí, trasladar jefatura',
+      cancelText: 'Cancelar'
+    });
+    if (!proceed) return false;
+  }
+
+  pushUndoSnapshot();
+  if (prevCourse) {
+    prevCourse.headTeacherId = null;
+  }
+
+  course.name = newName;
+  if (newName !== oldName || !course.short || course.short !== course.short.trim()) {
+    course.short =
+      typeof computeCourseShortLabel === 'function'
+        ? computeCourseShortLabel(newName, state.courses, course.id, newName === oldName ? course.short : '')
+        : newName.trim().slice(0, 3);
+  }
+  course.headTeacherId = headTeacherId || null;
+  course.assistantName = assistantName;
+
+  ui.courseMetaDraft = null;
+  if (typeof syncCourseMetaSaveButtonUI === 'function') syncCourseMetaSaveButtonUI(false);
+  saveState();
+  renderAll();
+  showToast(`🏫 Curso "${newName}" actualizado (incluye Profesor Jefe y Asistente para vistas y PDF).`, 'success', {
+    undoable: true
+  });
+  return true;
+}
+
+const flushPendingCourseMetaBeforeSave = () => saveCourseMetaChanges({ silentIfClean: true });
+
 function initEventListeners() {
   // Menú colapsable del topbar en tablet/móvil
   const btnToggleTopbar = document.getElementById('btnToggleTopbarMenu');
@@ -151,8 +301,8 @@ function initEventListeners() {
   if (btnOpenTeacherHours && teacherHoursModal) {
     btnOpenTeacherHours.addEventListener('click', () => {
       closeAllDropdowns();
-      renderLiveTeacherHoursSidebar();
       teacherHoursModal.classList.remove('hidden');
+      renderLiveTeacherHoursSidebar();
     });
   }
   document.querySelectorAll('#hoursModalFilterBar .filter-chip').forEach((chip) => {
@@ -321,6 +471,7 @@ function initEventListeners() {
       let nextState;
       if (mode === 'clone_all') {
         nextState = JSON.parse(JSON.stringify(state));
+        nextState.leaves = [];
       } else if (mode === 'clone_structure') {
         nextState = {
           teachers: JSON.parse(JSON.stringify(state.teachers || [])),
@@ -328,15 +479,26 @@ function initEventListeners() {
           periods: JSON.parse(JSON.stringify(state.periods || [])),
           requirements: JSON.parse(JSON.stringify(state.requirements || [])),
           assignments: {},
-          teacherUnavailable: JSON.parse(JSON.stringify(state.teacherUnavailable || {}))
+          teacherUnavailable: JSON.parse(JSON.stringify(state.teacherUnavailable || {})),
+          leaves: []
         };
       } else if (mode === 'official_2027' && typeof getInstitutional2027Data === 'function') {
         nextState = getInstitutional2027Data(true);
       } else {
         nextState =
-          typeof getDefaultDataForYear === 'function'
+          typeof getInstitutionalBaseData === 'function'
+            ? getInstitutionalBaseData(false, false)
+            : typeof getDefaultDataForYear === 'function'
             ? getDefaultDataForYear(targetYear, false)
-            : getInstitutionalBaseData(false);
+            : {
+                teachers: [],
+                courses: [],
+                periods: [],
+                requirements: [],
+                assignments: {},
+                teacherUnavailable: {},
+                leaves: []
+              };
       }
 
       nextState.updatedAt = Date.now();
@@ -356,8 +518,15 @@ function initEventListeners() {
       redoStack = [];
       lastSyncedUpdatedAt = 0;
       ui.selectedPaletteReqId = null;
+      ui.selectedPaletteTeacherId = null;
       ui.swapSourceSlot = null;
       ui.selectedTeacherViewReqId = null;
+      ui.courseMetaDraft = null;
+      ui.panoramaHighlightTeacherId = '';
+      ui.editingLeaveId = null;
+      ui.leaveSelectedSubstitutes = {};
+      if (typeof resetRequirementForm === 'function') resetRequirementForm();
+      if (typeof resetTentativeDraft === 'function') resetTentativeDraft();
 
       renderSchoolYearSelector();
       pushAvailableYearsToCloud();
@@ -393,10 +562,21 @@ function initEventListeners() {
         if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
         return;
       }
+      if (typeof discardLocalDraftForYear === 'function') {
+        discardLocalDraftForYear(prevYear);
+      }
     }
     ui.selectedPaletteReqId = null;
     ui.selectedPaletteTeacherId = null;
     ui.selectedTeacherViewReqId = null;
+    ui.panoramaHighlightTeacherId = '';
+    ui.swapSourceSlot = null;
+    ui.editingLeaveId = null;
+    ui.leaveSelectedSubstitutes = {};
+    ui.availabilityEditMode = false;
+    ui.courseMetaDraft = null;
+    if (typeof resetRequirementForm === 'function') resetRequirementForm();
+    if (typeof resetTentativeDraft === 'function') resetTentativeDraft();
     loadState(selectedYear);
     renderAll();
     showToast(`📅 Cambiado al Año Escolar ${selectedYear}.`, 'info');
@@ -623,7 +803,7 @@ function initEventListeners() {
           contractChrono,
           pieInfo,
           sepDetail,
-          nonTeachingDetail: nonTeachingDetail || state.teachers[idx].nonTeachingDetail || '',
+          nonTeachingDetail,
           workShift: shiftCheck.workShift,
           color
         };
@@ -743,7 +923,11 @@ function initEventListeners() {
     }
     const name = validation.value;
     pushUndoSnapshot();
-    const newCourse = { id: uid('c'), short: name.slice(0, 3), name };
+    const shortLabel =
+      typeof computeCourseShortLabel === 'function'
+        ? computeCourseShortLabel(name, state.courses, '', '')
+        : name.slice(0, 3);
+    const newCourse = { id: uid('c'), short: shortLabel, name, headTeacherId: null, assistantName: '' };
     state.courses.push(newCourse);
     ui.selectedPlanCourseId = newCourse.id;
     ui.activeCourseId = newCourse.id;
@@ -834,6 +1018,8 @@ function initEventListeners() {
       if (idx !== -1) {
         const prevReq = state.requirements[idx];
         const oldT1 = prevReq.teacherId;
+        const oldCo = prevReq.coTeacherId || null;
+        const newCo = coTeacherId || null;
 
         state.requirements[idx] = {
           ...prevReq,
@@ -841,12 +1027,15 @@ function initEventListeners() {
           shortCode,
           teacherId,
           secondTeacherId: null,
-          coTeacherId: coTeacherId || null,
-          hasConfiguredCoTeacher: Boolean(coTeacherId),
+          coTeacherId: newCo,
+          hasConfiguredCoTeacher: Boolean(newCo),
           hoursPerWeek,
           room,
           isManualPlan: true
         };
+
+        let teacherMigrateSkipped = 0;
+        let coAssignSkipped = 0;
 
         for (const k in state.assignments) {
           const a = state.assignments[k];
@@ -854,20 +1043,58 @@ function initEventListeners() {
           a.subject = subject;
           a.shortCode = shortCode;
           a.room = room;
-          if (!coTeacherId) {
+
+          if (!newCo) {
             a.coTeacherId = null;
-          } else if (
-            !findTeacherConflict(coTeacherId, a.dayIndex, a.periodId, a.courseId) &&
-            !isTeacherUnavailable(coTeacherId, a.dayIndex, a.periodId)
-          ) {
-            a.coTeacherId = coTeacherId;
+          } else if (oldCo !== newCo && a.coTeacherId === oldCo) {
+            a.coTeacherId = null;
           }
 
           if (oldT1 !== teacherId && a.teacherId === oldT1) {
-            a.teacherId = teacherId;
+            const limitCheck =
+              typeof wouldExceedTeacherClassHoursLimit === 'function'
+                ? wouldExceedTeacherClassHoursLimit(teacherId, k, 1)
+                : { exceeded: false };
+            if (a.coTeacherId !== teacherId && !limitCheck.exceeded) {
+              a.teacherId = teacherId;
+            } else {
+              teacherMigrateSkipped++;
+            }
+          }
+
+          if (newCo && a.coTeacherId !== newCo) {
+            const coLimitCheck =
+              typeof wouldExceedTeacherClassHoursLimit === 'function'
+                ? wouldExceedTeacherClassHoursLimit(newCo, k, 1)
+                : { exceeded: false };
+            if (
+              a.teacherId !== newCo &&
+              !findTeacherConflict(newCo, a.dayIndex, a.periodId, a.courseId) &&
+              !isTeacherUnavailable(newCo, a.dayIndex, a.periodId) &&
+              !coLimitCheck.exceeded
+            ) {
+              a.coTeacherId = newCo;
+            } else {
+              if (oldCo !== newCo) {
+                a.coTeacherId = null;
+              }
+              coAssignSkipped++;
+            }
           }
         }
-        showToast('Asignatura del curso actualizada.', 'success');
+
+        if (teacherMigrateSkipped > 0 || coAssignSkipped > 0) {
+          const warnParts = [];
+          if (teacherMigrateSkipped > 0) {
+            warnParts.push(`${teacherMigrateSkipped} bloque(s) no pudieron cambiar de titular (tope horario o co-docente igual)`);
+          }
+          if (coAssignSkipped > 0) {
+            warnParts.push(`${coAssignSkipped} bloque(s) no pudieron asignar co-docente (topón, bloqueo o tope horario)`);
+          }
+          showToast(`⚠️ Asignatura actualizada, pero ${warnParts.join(' y ')}.`, 'warn');
+        } else {
+          showToast('Asignatura del curso actualizada.', 'success');
+        }
       }
     } else {
       state.requirements.push({
@@ -891,39 +1118,36 @@ function initEventListeners() {
     renderAll();
   });
 
-  // Guardar nombre de curso y Profesor Jefe
+  // Guardar nombre de curso, Profesor Jefe y Asistente (con borrador dirty en vivo)
+  const editCourseNameEl = document.getElementById('editCourseNameInput');
+  const editCourseHeadEl = document.getElementById('editCourseHeadTeacherSelect');
+  const editCourseAsstEl = document.getElementById('editCourseAssistantInput');
   const btnSaveCourseMeta = document.getElementById('btnSaveCourseMeta');
+
+  if (editCourseNameEl) {
+    editCourseNameEl.addEventListener('input', updateCourseMetaDraftFromDom);
+    editCourseNameEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        btnSaveCourseMeta?.click();
+      }
+    });
+  }
+  if (editCourseAsstEl) {
+    editCourseAsstEl.addEventListener('input', updateCourseMetaDraftFromDom);
+    editCourseAsstEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        btnSaveCourseMeta?.click();
+      }
+    });
+  }
+  if (editCourseHeadEl) {
+    editCourseHeadEl.addEventListener('change', updateCourseMetaDraftFromDom);
+  }
   if (btnSaveCourseMeta) {
-    btnSaveCourseMeta.addEventListener('click', () => {
-      if (!ui.selectedPlanCourseId) return;
-      const course = state.courses.find((c) => c.id === ui.selectedPlanCourseId);
-      if (!course) return;
-      const nameValidation = validateCourseName(
-        document.getElementById('editCourseNameInput')?.value || '',
-        state.courses,
-        course.id,
-        'editCourseNameInput'
-      );
-      if (!nameValidation.ok) {
-        markFieldInvalid(nameValidation.fieldId);
-        showToast(`⚠️ ${nameValidation.error}`, 'error');
-        return;
-      }
-      const newName = nameValidation.value;
-      const headTeacherId = document.getElementById('editCourseHeadTeacherSelect')?.value || '';
-      const assistantName = String(document.getElementById('editCourseAssistantInput')?.value || '').trim().slice(0, 50);
-      if (headTeacherId && !state.teachers.some((t) => t.id === headTeacherId)) {
-        showToast('El profesor jefe seleccionado no es válido.', 'error');
-        return;
-      }
-      pushUndoSnapshot();
-      course.name = newName;
-      course.short = newName.slice(0, 3);
-      course.headTeacherId = headTeacherId || null;
-      course.assistantName = assistantName;
-      saveState();
-      renderAll();
-      showToast(`🏫 Curso "${newName}" actualizado (incluye Profesor Jefe y Asistente para vistas y PDF).`, 'success');
+    btnSaveCourseMeta.addEventListener('click', async () => {
+      await saveCourseMetaChanges({ silentIfClean: false });
     });
   }
 
@@ -949,15 +1173,36 @@ function initEventListeners() {
           sourceCourse ? sourceCourse.name : 'curso origen'
         )}</strong> hacia <strong>${escapeHtml(
           targetCourse ? targetCourse.name : 'este curso'
-        )}</strong>?<br><small style="color:#64748b;">Se agregarán al plan de estudio actual del curso.</small>`,
+        )}</strong>?<br><small style="color:#64748b;">Se agregarán las asignaturas no repetidas respetando el tope semanal del curso.</small>`,
         icon: 'question',
         confirmText: '📋 Sí, copiar plan',
         cancelText: 'Cancelar'
       });
       if (!proceed) return;
-      pushUndoSnapshot();
+
+      const existingTargetReqs = state.requirements.filter((r) => r.courseId === ui.selectedPlanCourseId);
+      const existingNorms = new Set(existingTargetReqs.map((r) => normalizeTextForMatch(r.subject)));
+      let currentPlannedHours = existingTargetReqs.reduce((acc, r) => acc + Math.max(0, Number(r.hoursPerWeek || 0)), 0);
+      const maxWeeklySlots = typeof getTotalWeeklyClassSlots === 'function' ? getTotalWeeklyClassSlots(state.periods) : 38;
+
+      const toAdd = [];
+      let skippedDup = 0;
+      let skippedCap = 0;
+
       sourceReqs.forEach((sr) => {
-        state.requirements.push({
+        const normSubj = normalizeTextForMatch(sr.subject);
+        if (existingNorms.has(normSubj)) {
+          skippedDup++;
+          return;
+        }
+        const reqHours = Math.max(1, Number(sr.hoursPerWeek || 0));
+        if (maxWeeklySlots > 0 && currentPlannedHours + reqHours > maxWeeklySlots) {
+          skippedCap++;
+          return;
+        }
+        existingNorms.add(normSubj);
+        currentPlannedHours += reqHours;
+        const nextReq = {
           id: uid('req'),
           courseId: ui.selectedPlanCourseId,
           subject: sr.subject,
@@ -967,14 +1212,38 @@ function initEventListeners() {
           coTeacherId: sr.coTeacherId || null,
           hasConfiguredCoTeacher: Boolean(sr.coTeacherId),
           fixedDayIndex: sr.fixedDayIndex ?? null,
-          hoursPerWeek: sr.hoursPerWeek,
+          hoursPerWeek: reqHours,
           room: sr.room || '',
           isManualPlan: true
-        });
+        };
+        if (Array.isArray(sr.preferredPeriodIds)) {
+          nextReq.preferredPeriodIds = [...sr.preferredPeriodIds];
+        }
+        toAdd.push(nextReq);
       });
+
+      if (toAdd.length === 0) {
+        const reasons = [];
+        if (skippedDup > 0) reasons.push(`${skippedDup} ya existía(n) en el curso`);
+        if (skippedCap > 0) reasons.push(`${skippedCap} excedía(n) el tope de ${maxWeeklySlots}h semanales`);
+        showToast(`⚠️ No se copiaron asignaturas (${reasons.join(', ') || 'sin elementos válidos'}).`, 'warn');
+        return;
+      }
+
+      pushUndoSnapshot();
+      toAdd.forEach((nr) => state.requirements.push(nr));
       saveState();
       renderAll();
-      showToast(`📋 Plan de ${sourceReqs.length} asignaturas copiado correctamente.`, 'success');
+
+      const skippedParts = [];
+      if (skippedDup > 0) skippedParts.push(`${skippedDup} duplicada(s) omitida(s)`);
+      if (skippedCap > 0) skippedParts.push(`${skippedCap} omitida(s) por tope de ${maxWeeklySlots}h`);
+      showToast(
+        skippedParts.length > 0
+          ? `📋 Se copiaron ${toAdd.length} asignatura(s) (${skippedParts.join(', ')}).`
+          : `📋 Plan de ${toAdd.length} asignaturas copiado correctamente.`,
+        'success'
+      );
     });
   }
 
@@ -1085,9 +1354,11 @@ function initEventListeners() {
     }
 
     const { label, start, end, type } = validation.data;
+    const maxNum = state.periods.reduce((m, p) => Math.max(m, Number(p.num || 0)), 0);
     pushUndoSnapshot();
     state.periods.push({
       id: uid('p'),
+      num: type === 'break' ? undefined : maxNum + 1,
       label,
       start,
       end,
@@ -1116,13 +1387,17 @@ function initEventListeners() {
   const modalDirectTeacherSel = document.getElementById('modalDirectTeacherSelect');
   if (modalDirectTeacherSel) {
     modalDirectTeacherSel.addEventListener('change', () => {
-      const coSel = document.getElementById('modalDirectCoTeacherSelect');
-      if (coSel && coSel.value === modalDirectTeacherSel.value) {
-        coSel.value = '';
-        if (typeof updateRichSelectTrigger === 'function') {
-          updateRichSelectTrigger(coSel);
-        } else if (typeof refreshAllRichSelects === 'function') {
-          refreshAllRichSelects(cellAssignModal || undefined);
+      if (typeof populateDirectModalCoTeachers === 'function') {
+        populateDirectModalCoTeachers(modalDirectTeacherSel.value);
+      } else {
+        const coSel = document.getElementById('modalDirectCoTeacherSelect');
+        if (coSel && coSel.value === modalDirectTeacherSel.value) {
+          coSel.value = '';
+          if (typeof updateRichSelectTrigger === 'function') {
+            updateRichSelectTrigger(coSel);
+          } else if (typeof refreshAllRichSelects === 'function') {
+            refreshAllRichSelects(cellAssignModal || undefined);
+          }
         }
       }
       updateDirectModalDoubleBlockUI();
@@ -1223,6 +1498,42 @@ function initEventListeners() {
         (canCourseSubjectHaveCoTeacher34(cVal, existing.subject, existing.shortCode) || existing.shortCode === 'EF')
       ) {
         if (assignRequirementToSlot(cVal, dayIndex, periodId, existing.reqId, false, existing.teacherId, teacherId)) {
+          if (wantDouble) {
+            const rawIdx = state.periods.findIndex((p) => p.id === periodId);
+            const candNext = rawIdx !== -1 && rawIdx + 1 < state.periods.length ? state.periods[rawIdx + 1] : null;
+            const validNext = candNext && candNext.type !== 'break' && !isPeriodDisabledOnDay(candNext, dayIndex);
+            const nextExisting = validNext ? state.assignments[slotKey(cVal, dayIndex, candNext.id)] : null;
+            const canJoinNext =
+              Boolean(nextExisting) &&
+              nextExisting.teacherId !== teacherId &&
+              nextExisting.reqId === existing.reqId &&
+              (canCourseSubjectHaveCoTeacher34(cVal, nextExisting.subject, nextExisting.shortCode) ||
+                nextExisting.shortCode === 'EF');
+            if (canJoinNext) {
+              const okSecond = assignRequirementToSlot(
+                cVal,
+                dayIndex,
+                candNext.id,
+                nextExisting.reqId,
+                false,
+                nextExisting.teacherId,
+                teacherId
+              );
+              if (okSecond) {
+                showToast(`⚡ Doble bloque de co-docencia asignado (${candNext.label} incluido).`, 'success');
+              } else {
+                showToast(
+                  `⚠️ Se sumó co-docencia en el primer bloque, pero no fue posible asignarla en ${candNext.label}.`,
+                  'warn'
+                );
+              }
+            } else if (validNext) {
+              showToast(
+                `ℹ️ Se sumó co-docencia en este bloque; ${candNext.label} no tiene el mismo ramo/titular para doble bloque.`,
+                'warn'
+              );
+            }
+          }
           closeTeacherSlotAssignModal();
           renderAll();
         }
@@ -1290,6 +1601,7 @@ function initEventListeners() {
     state = getInstitutionalBaseData(false, false);
     state.updatedAt = Date.now();
     state.clientId = CLIENT_SESSION_ID;
+    ui.courseMetaDraft = null;
     saveState();
     renderAll(true);
     showToast(`🧹 Horario y listas (${currentSchoolYear}) vaciados a cero. Presiona "💾 Guardar Cambios" para confirmar en la Base de Datos.`, 'info');
@@ -1303,6 +1615,7 @@ function initEventListeners() {
   }
 
   window.addEventListener('keydown', (e) => {
+    if (!e || typeof e.key !== 'string') return;
     const tag = (e.target && e.target.tagName ? e.target.tagName : '').toUpperCase();
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable);
 
@@ -1371,7 +1684,14 @@ function initEventListeners() {
     if (inputFirebaseApiKey) {
       inputFirebaseApiKey.value = getActiveFirebaseApiKey();
     }
-    updateCloudStatusUI(getActiveFirebaseUrl() ? 'connected' : 'disconnected');
+    const lastStatus = typeof getLastCloudStatus === 'function' ? getLastCloudStatus() : null;
+    if (!getActiveFirebaseUrl()) {
+      updateCloudStatusUI('disconnected');
+    } else if (lastStatus === 'error') {
+      updateCloudStatusUI('error');
+    } else {
+      updateCloudStatusUI('connected');
+    }
     cloudModal.classList.remove('hidden');
   };
 
@@ -1428,6 +1748,17 @@ function initEventListeners() {
         showToast('⚠️ La Firebase Web API Key no tiene un formato válido (debe comenzar con AIza...).', 'error');
         return;
       }
+      if (hasUnsavedChanges) {
+        const proceed = await askConfirmSwal({
+          title: 'Sobrescribir cambios sin guardar',
+          html: 'Tienes cambios locales pendientes sin guardar. Al sincronizar desde la nube se perderán los cambios locales.<br>¿Deseas continuar y descargar la versión de la nube?',
+          icon: 'warning',
+          confirmText: '🔄 Sí, sincronizar desde la nube',
+          cancelText: 'Cancelar',
+          danger: true
+        });
+        if (!proceed) return;
+      }
       const cleaned = rawUrl.replace(/\/+$/, '').replace(/\.json$/i, '');
       localStorage.setItem(FIREBASE_URL_STORAGE_KEY, cleaned);
       if (rawApiKey) {
@@ -1450,6 +1781,17 @@ function initEventListeners() {
         showToast('Primero ingresa y guarda la URL de la base de datos.', 'warn');
         return;
       }
+      if (hasUnsavedChanges) {
+        const proceed = await askConfirmSwal({
+          title: 'Sobrescribir cambios sin guardar',
+          html: 'Tienes cambios locales pendientes sin guardar. Si sincronizas desde la nube ahora, <strong>se perderán tus cambios locales</strong>.<br>¿Deseas descargar desde la nube de todas formas?',
+          icon: 'warning',
+          confirmText: '🔄 Sí, descargar de la nube',
+          cancelText: 'Cancelar',
+          danger: true
+        });
+        if (!proceed) return;
+      }
       await pullStateFromCloud(currentSchoolYear, { force: true, silent: false });
     });
   }
@@ -1458,8 +1800,10 @@ function initEventListeners() {
   if (btnDisconnectCloud) {
     btnDisconnectCloud.addEventListener('click', () => {
       localStorage.removeItem(FIREBASE_URL_STORAGE_KEY);
+      localStorage.removeItem(FIREBASE_API_KEY_STORAGE_KEY);
       if (inputFirebaseUrl) inputFirebaseUrl.value = getActiveFirebaseUrl();
-      showToast('URL restablecida al valor institucional por defecto.', 'info');
+      if (inputFirebaseApiKey) inputFirebaseApiKey.value = getActiveFirebaseApiKey();
+      showToast('Credenciales de nube restablecidas al valor institucional por defecto.', 'info');
     });
   }
 
@@ -1591,9 +1935,21 @@ function initEventListeners() {
   });
 
   // ==================== EVENTOS DEL CENTRO DE EXPORTACIÓN PDF OFICIAL ====================
+  const openPdfAfterCourseMetaFlush = async () => {
+    if (ui.courseMetaDraft && typeof flushPendingCourseMetaBeforeSave === 'function') {
+      const ok = await flushPendingCourseMetaBeforeSave();
+      if (!ok) return;
+    }
+    openPdfExportModal();
+  };
+
   const btnPrint = document.getElementById('btnPrint');
   if (btnPrint) {
-    btnPrint.addEventListener('click', () => openPdfExportModal());
+    btnPrint.addEventListener('click', openPdfAfterCourseMetaFlush);
+  }
+  const btnExportPdf = document.getElementById('btnExportPdf');
+  if (btnExportPdf) {
+    btnExportPdf.addEventListener('click', openPdfAfterCourseMetaFlush);
   }
 
   const pdfModal = document.getElementById('pdfExportModal');
@@ -1675,6 +2031,9 @@ function initEventListeners() {
     showToast('🧹 Borrador vaciado. Agrega las cargas de los profesores para simular.', 'info');
   });
   document.getElementById('btnAutoGenerateFullSchool')?.addEventListener('click', () => autoGenerateFullSchoolProposals());
+  document.getElementById('btnLoadInstitutional3Proposals')?.addEventListener('click', () => {
+    if (typeof generateInstitutionalThreeProposals === 'function') generateInstitutionalThreeProposals({ silent: false });
+  });
   document.getElementById('btnAutoGoToPreview')?.addEventListener('click', () => setTentativeModalStep('preview'));
   document.getElementById('btnAutoTweakHours')?.addEventListener('click', () => setTentativeModalStep('config'));
   document.getElementById('btnRunTentativeSolver')?.addEventListener('click', () => runTentativeScheduleSolver(false));

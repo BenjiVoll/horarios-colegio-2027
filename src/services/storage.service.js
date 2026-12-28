@@ -1,6 +1,87 @@
 /* ==========================================================================
    PERSISTENCIA DINÁMICA EN LA NUBE (FIREBASE) Y POR AÑO ESCOLAR
    ========================================================================== */
+let lastCloudStatus = 'disconnected';
+let lastCloudStatusMessage = '';
+let pendingCommitSave = false;
+let autoSaveFailed = false;
+let lastAutoSaveErrorToastAt = 0;
+
+function getLastCloudStatus() {
+  return {
+    status: lastCloudStatus,
+    message: lastCloudStatusMessage
+  };
+}
+
+function normalizeFirebaseArray(raw) {
+  if (Array.isArray(raw)) {
+    return raw.filter(
+      (item) => item !== null && item !== undefined && !(typeof item === 'object' && item._empty === true)
+    );
+  }
+  if (raw && typeof raw === 'object') {
+    if (raw._empty === true && Object.keys(raw).length === 1) {
+      return [];
+    }
+    return Object.entries(raw)
+      .filter(([key, item]) => !(key === '_empty' && item === true))
+      .map(([, item]) => item)
+      .filter((item) => item !== null && item !== undefined && !(typeof item === 'object' && item._empty === true));
+  }
+  return [];
+}
+
+function serializeFirebaseRequiredArray(raw) {
+  const normalized = normalizeFirebaseArray(raw);
+  return normalized.length === 0 ? { _empty: true } : normalized;
+}
+
+function getSyncedAtKeyForYear(year) {
+  return `eduhorario_synced_at_${year}`;
+}
+
+function saveSyncedAtForYear(year, timestamp) {
+  const ts = Number(timestamp || 0);
+  if (String(year) === String(currentSchoolYear)) {
+    lastSyncedUpdatedAt = ts;
+  }
+  try {
+    if (ts > 0) {
+      localStorage.setItem(getSyncedAtKeyForYear(year), String(ts));
+    } else {
+      localStorage.removeItem(getSyncedAtKeyForYear(year));
+    }
+  } catch (e) {
+    // noop
+  }
+}
+
+function discardLocalDraftForYear(year = currentSchoolYear) {
+  const targetYear = String(year || currentSchoolYear).trim();
+  if (!targetYear) return;
+  if (String(targetYear) === String(currentSchoolYear)) {
+    cancelPendingAutoSave();
+    hasUnsavedChanges = false;
+    autoSaveFailed = false;
+    lastAutoSaveErrorToastAt = 0;
+  }
+  clearLocalDraftFlag(targetYear);
+  try {
+    localStorage.removeItem(getStorageKeyForYear(targetYear));
+  } catch (e) {
+    // noop
+  }
+}
+
+async function waitForInFlightPush(maxWaitMs = 8000, stepMs = 120) {
+  const deadline = Date.now() + maxWaitMs;
+  while (isPushingToCloud && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, stepMs));
+  }
+  return !isPushingToCloud;
+}
+
 function sanitizeLegacyDirectivaNotes(teachersList) {
   if (!Array.isArray(teachersList)) return;
   const legacyPattern = /\s*Se ubican \d+h en horario \(\d+h pendientes para directiva[^)]*\)\.?/gi;
@@ -12,30 +93,46 @@ function sanitizeLegacyDirectivaNotes(teachersList) {
 }
 
 function updateCloudStatusUI(status, customMessage = '') {
+  const normalizedStatus = status || 'disconnected';
+  let resolvedMessage = customMessage || '';
+  if (!resolvedMessage) {
+    if (normalizedStatus === 'connected') {
+      resolvedMessage = '🔒 Nube Protegida';
+    } else if (normalizedStatus === 'syncing') {
+      resolvedMessage = '☁️ Guardando...';
+    } else if (normalizedStatus === 'error') {
+      resolvedMessage = '☁️ Error de Nube';
+    } else {
+      resolvedMessage = '☁️ Configurar Base de Datos';
+    }
+  }
+  lastCloudStatus = normalizedStatus;
+  lastCloudStatusMessage = resolvedMessage;
+
   const dot = document.getElementById('cloudStatusDot');
   const text = document.getElementById('cloudStatusText');
   const banner = document.getElementById('cloudModalStatusDetail');
   if (!dot || !text) return;
 
   dot.className = 'cloud-dot';
-  if (status === 'connected') {
+  if (normalizedStatus === 'connected') {
     dot.classList.add('connected');
-    text.textContent = customMessage || '🔒 Nube Protegida';
+    text.textContent = resolvedMessage;
     if (banner) {
       banner.textContent = `Conectado con autenticación segura (${authSession ? authSession.email : 'Token activo'}) en ${getActiveFirebaseUrl()}`;
     }
-  } else if (status === 'syncing') {
+  } else if (normalizedStatus === 'syncing') {
     dot.classList.add('syncing');
-    text.textContent = customMessage || '☁️ Guardando...';
-  } else if (status === 'error') {
+    text.textContent = resolvedMessage;
+  } else if (normalizedStatus === 'error') {
     dot.classList.add('error');
-    text.textContent = customMessage || '☁️ Error de Nube';
+    text.textContent = resolvedMessage;
     if (banner) {
       banner.textContent = 'No se pudo sincronizar. Verifica tu sesión activa y las Reglas de Seguridad en Firebase.';
     }
   } else {
     dot.classList.add('disconnected');
-    text.textContent = '☁️ Configurar Base de Datos';
+    text.textContent = resolvedMessage;
     if (banner) banner.textContent = 'Sin conexión a la nube — Configura la URL y API Key de Firebase.';
   }
 }
@@ -43,6 +140,9 @@ function updateCloudStatusUI(status, customMessage = '') {
 async function pushStateToCloud(year = currentSchoolYear) {
   if (!isAuthenticated()) {
     lockApplicationUI('Debes iniciar sesión para guardar cambios en la base de datos.');
+    return false;
+  }
+  if (String(year) !== String(currentSchoolYear)) {
     return false;
   }
 
@@ -55,9 +155,15 @@ async function pushStateToCloud(year = currentSchoolYear) {
   try {
     isPushingToCloud = true;
     updateCloudStatusUI('syncing', '☁️ Guardando...');
+    const pushedAt = Number(state.updatedAt) || Date.now();
     const payload = {
       ...state,
-      updatedAt: state.updatedAt || Date.now(),
+      teachers: serializeFirebaseRequiredArray(state.teachers),
+      courses: serializeFirebaseRequiredArray(state.courses),
+      periods: serializeFirebaseRequiredArray(state.periods),
+      requirements: serializeFirebaseRequiredArray(state.requirements),
+      leaves: normalizeFirebaseArray(state.leaves),
+      updatedAt: pushedAt,
       updatedBy: authSession ? authSession.email : 'authenticated_user',
       clientId: CLIENT_SESSION_ID
     };
@@ -72,14 +178,15 @@ async function pushStateToCloud(year = currentSchoolYear) {
       throw new Error(`HTTP ${res.status}`);
     }
 
-    const pushedAt = Number(payload.updatedAt || Date.now());
-    lastSyncedUpdatedAt = pushedAt;
-    // Solo sobrescribir state.updatedAt si el usuario no realizó una edición concurrente mientras subía
-    if (!state.updatedAt || Number(state.updatedAt) <= pushedAt) {
-      state.updatedAt = pushedAt;
+    saveSyncedAtForYear(year, pushedAt);
+    if (String(year) === String(currentSchoolYear)) {
+      // Solo sobrescribir state.updatedAt si el usuario no realizó una edición concurrente mientras subía
+      if (!state.updatedAt || Number(state.updatedAt) <= pushedAt) {
+        state.updatedAt = pushedAt;
+      }
+      state.updatedBy = payload.updatedBy;
+      updateAuditStatusUI();
     }
-    state.updatedBy = payload.updatedBy;
-    updateAuditStatusUI();
     updateCloudStatusUI('connected', '🔒 Nube Sincronizada');
     return true;
   } catch (err) {
@@ -97,6 +204,11 @@ function updateSaveButtonUI(savingState = null) {
   if (savingState === 'saving') {
     btn.className = 'btn btn-save-db btn-sm unsaved';
     btn.innerHTML = '☁️ Guardando...';
+    return;
+  }
+  if (savingState === 'error' || (hasUnsavedChanges && autoSaveFailed)) {
+    btn.className = 'btn btn-save-db btn-sm unsaved';
+    btn.innerHTML = '⚠️ Error Nube · Reintentar';
     return;
   }
   if (hasUnsavedChanges) {
@@ -135,31 +247,68 @@ function scheduleAutoSaveToCloud() {
   }, 2600);
 }
 
+function notifyAutoSaveFailure() {
+  autoSaveFailed = true;
+  updateSaveButtonUI('error');
+  const now = Date.now();
+  if (now - lastAutoSaveErrorToastAt > 15000) {
+    lastAutoSaveErrorToastAt = now;
+    showToast(
+      '⚠️ No se pudo guardar automáticamente en la nube. Tus cambios siguen en este equipo; presiona "💾 Guardar Cambios" para reintentar.',
+      'warn'
+    );
+  }
+}
+
 async function autoSaveToCloud(expectedYear = currentSchoolYear) {
   if (!isAuthenticated() || !getActiveFirebaseUrl()) return;
-  if (expectedYear !== currentSchoolYear || !hasUnsavedChanges || isPushingToCloud) return;
+  if (
+    String(expectedYear) !== String(currentSchoolYear) ||
+    !hasUnsavedChanges ||
+    isPushingToCloud ||
+    pendingCommitSave
+  ) {
+    return;
+  }
 
   try {
-    // Verificar rápidamente si otro usuario publicó cambios más recientes antes de autoguardar
+    // Verificar siempre en Firebase si existen cambios remotos más recientes antes de autoguardar
     const tsEndpoint = getCloudUpdatedAtEndpoint(expectedYear);
-    if (tsEndpoint && lastSyncedUpdatedAt > 0) {
+    if (tsEndpoint) {
       const checkRes = await authenticatedDatabaseFetch(tsEndpoint, { cache: 'no-store' }, `t=${Date.now()}`);
-      if (checkRes.ok) {
-        const remoteUpdatedAt = Number(await checkRes.json()) || 0;
-        if (remoteUpdatedAt > lastSyncedUpdatedAt) {
-          showToast(
-            '⚠️ Otro usuario guardó cambios recientes en la nube. Presiona "💾 Guardar Cambios" para revisar antes de subir.',
-            'warn'
-          );
-          return;
-        }
+      if (!checkRes.ok) {
+        throw new Error(`HTTP ${checkRes.status}`);
+      }
+      const remoteUpdatedAt = Number(await checkRes.json()) || 0;
+      if (
+        String(expectedYear) !== String(currentSchoolYear) ||
+        !hasUnsavedChanges ||
+        isPushingToCloud ||
+        pendingCommitSave
+      ) {
+        return;
+      }
+      const localUpdatedAt = Number(state.updatedAt || 0);
+      const hasRemoteConflict =
+        remoteUpdatedAt > 0 &&
+        ((lastSyncedUpdatedAt > 0 && remoteUpdatedAt > lastSyncedUpdatedAt) ||
+          (lastSyncedUpdatedAt === 0 && remoteUpdatedAt > localUpdatedAt));
+      if (hasRemoteConflict) {
+        updateSaveButtonUI();
+        showToast(
+          '⚠️ Otro usuario guardó cambios recientes en la nube. Presiona "💾 Guardar Cambios" para revisar antes de subir.',
+          'warn'
+        );
+        return;
       }
     }
 
     const snapshotUpdatedAt = Number(state.updatedAt || 0);
     updateSaveButtonUI('saving');
     const ok = await pushStateToCloud(expectedYear);
-    if (ok && expectedYear === currentSchoolYear) {
+    if (ok && String(expectedYear) === String(currentSchoolYear)) {
+      autoSaveFailed = false;
+      lastAutoSaveErrorToastAt = 0;
       const hadConcurrentEdit = Number(state.updatedAt || 0) > snapshotUpdatedAt;
       if (!hadConcurrentEdit) {
         hasUnsavedChanges = false;
@@ -176,101 +325,179 @@ async function autoSaveToCloud(expectedYear = currentSchoolYear) {
         updateSaveButtonUI();
         scheduleAutoSaveToCloud();
       }
+    } else if (!ok && String(expectedYear) === String(currentSchoolYear)) {
+      notifyAutoSaveFailure();
     } else {
       updateSaveButtonUI();
     }
   } catch (err) {
     console.warn('Autoguardado en pausa (borrador local intacto):', err);
-    updateSaveButtonUI();
+    if (isAuthenticated() && String(expectedYear) === String(currentSchoolYear) && hasUnsavedChanges) {
+      updateCloudStatusUI('error', '☁️ Error al guardar');
+      notifyAutoSaveFailure();
+    } else {
+      updateSaveButtonUI();
+    }
   }
 }
 
 async function commitSaveToDatabase() {
   if (!isAuthenticated()) {
     lockApplicationUI('Debes iniciar sesión para guardar cambios.');
-    return;
+    return false;
   }
-  cancelPendingAutoSave();
 
-  state.updatedAt = Date.now();
-  state.clientId = CLIENT_SESSION_ID;
+  if (typeof flushPendingCourseMetaBeforeSave === 'function') {
+    const metaOk = await flushPendingCourseMetaBeforeSave();
+    if (metaOk === false) return false;
+  }
+
+  if (pendingCommitSave) return false;
+  pendingCommitSave = true;
+  let releasedPendingLock = false;
+
   try {
-    localStorage.setItem(getStorageKeyForYear(currentSchoolYear), JSON.stringify(state));
-  } catch (err) {
-    console.error('Error al guardar en almacenamiento local:', err);
-  }
-  updateGlobalCounters();
+    cancelPendingAutoSave();
 
-  if (getActiveFirebaseUrl()) {
-    // Protección contra sobrescritura: verificar si otro usuario guardó cambios más recientes en la nube
-    try {
-      const endpoint = getCloudEndpoint(currentSchoolYear);
-      const checkRes = await authenticatedDatabaseFetch(endpoint, { cache: 'no-store' }, `t=${Date.now()}`);
-      if (checkRes.ok) {
-        const remote = await checkRes.json();
-        const remoteUpdatedAt = Number(remote?.updatedAt || 0);
-        if (
-          remote &&
-          remoteUpdatedAt > lastSyncedUpdatedAt &&
-          remote.clientId &&
-          remote.clientId !== CLIENT_SESSION_ID
-        ) {
-          const who = remote.updatedBy || 'otro usuario';
-          const when = new Date(remoteUpdatedAt).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
-          const proceed = await askConfirmSwal({
-            title: 'Cambios más recientes en la nube',
-            html:
-              `<p><strong>${escapeHtml(who)}</strong> guardó cambios en la nube a las <strong>${escapeHtml(when)}</strong> mientras editabas.</p>` +
-              `<ul style="text-align:left; margin:0.65rem 0 0 1.1rem; font-size:0.86rem; line-height:1.45;">` +
-              `<li><strong>Sobrescribir nube:</strong> sube tu versión actual a la Base de Datos.</li>` +
-              `<li><strong>Cancelar:</strong> conserva tus cambios locales para revisar o descargar primero.</li>` +
-              `</ul>`,
-            icon: 'warning',
-            confirmText: '☁️ Sobrescribir la nube',
-            cancelText: 'Cancelar y revisar',
-            danger: true
-          });
-          if (!proceed) {
-            showToast('Guardado en la nube cancelado para evitar sobrescritura.', 'warn');
-            return;
-          }
-        }
+    if (isPushingToCloud) {
+      updateSaveButtonUI('saving');
+      const settled = await waitForInFlightPush(8000, 120);
+      if (!settled) {
+        updateSaveButtonUI();
+        showToast('⏳ Hay un guardado en curso en la nube. Espera unos segundos e inténtalo de nuevo.', 'warn');
+        return false;
       }
-    } catch (checkErr) {
-      console.warn('No se pudo verificar versión remota antes de guardar:', checkErr);
     }
 
     const targetYear = currentSchoolYear;
-    const snapshotUpdatedAt = Number(state.updatedAt || 0);
-    updateSaveButtonUI('saving');
-    const ok = await pushStateToCloud(targetYear);
-    if (ok && targetYear === currentSchoolYear) {
-      const hadConcurrentEdit = Number(state.updatedAt || 0) > snapshotUpdatedAt;
-      if (!hadConcurrentEdit) {
-        hasUnsavedChanges = false;
-        clearLocalDraftFlag(targetYear);
-        try {
-          localStorage.setItem(getStorageKeyForYear(targetYear), JSON.stringify(state));
-        } catch (e) {
-          // noop
+    state.updatedAt = Date.now();
+    state.clientId = CLIENT_SESSION_ID;
+
+    let localSavedOk = false;
+    try {
+      localStorage.setItem(getStorageKeyForYear(targetYear), JSON.stringify(state));
+      localSavedOk = true;
+    } catch (err) {
+      console.error('Error al guardar en almacenamiento local:', err);
+      showToast('⚠️ Almacenamiento local lleno o bloqueado. Se intentará guardar directo en la nube.', 'error');
+    }
+    updateGlobalCounters();
+
+    if (getActiveFirebaseUrl()) {
+      // Protección contra sobrescritura: verificar si otro usuario guardó cambios más recientes en la nube
+      try {
+        const endpoint = getCloudEndpoint(targetYear);
+        const checkRes = await authenticatedDatabaseFetch(endpoint, { cache: 'no-store' }, `t=${Date.now()}`);
+        if (checkRes.ok) {
+          const remote = await checkRes.json();
+          const remoteUpdatedAt = Number(remote?.updatedAt || 0);
+          if (
+            remote &&
+            remoteUpdatedAt > lastSyncedUpdatedAt &&
+            (!remote.clientId || remote.clientId !== CLIENT_SESSION_ID)
+          ) {
+            const who = remote.updatedBy || 'otro usuario';
+            const when = new Date(remoteUpdatedAt).toLocaleTimeString('es-CL', {
+              hour: '2-digit',
+              minute: '2-digit'
+            });
+            const proceed = await askConfirmSwal({
+              title: 'Cambios más recientes en la nube',
+              html:
+                `<p><strong>${escapeHtml(who)}</strong> guardó cambios en la nube a las <strong>${escapeHtml(when)}</strong> mientras editabas.</p>` +
+                `<ul style="text-align:left; margin:0.65rem 0 0 1.1rem; font-size:0.86rem; line-height:1.45;">` +
+                `<li><strong>Sobrescribir nube:</strong> sube tu versión actual a la Base de Datos.</li>` +
+                `<li><strong>Cancelar:</strong> conserva tus cambios locales para revisar o descargar primero.</li>` +
+                `</ul>`,
+              icon: 'warning',
+              confirmText: '☁️ Sobrescribir la nube',
+              cancelText: 'Cancelar y revisar',
+              danger: true
+            });
+            if (!proceed) {
+              updateSaveButtonUI();
+              showToast('Guardado en la nube cancelado para evitar sobrescritura.', 'warn');
+              return false;
+            }
+          }
         }
+      } catch (checkErr) {
+        console.warn('No se pudo verificar versión remota antes de guardar:', checkErr);
+      }
+
+      if (String(targetYear) !== String(currentSchoolYear)) {
         updateSaveButtonUI();
-        showToast('💾 ¡Cambios guardados de forma segura en la Base de Datos!', 'success');
+        return false;
+      }
+
+      if (isPushingToCloud) {
+        updateSaveButtonUI('saving');
+        const settled = await waitForInFlightPush(8000, 120);
+        if (!settled) {
+          updateSaveButtonUI();
+          showToast('⏳ Hay un guardado en curso en la nube. Espera unos segundos e inténtalo de nuevo.', 'warn');
+          return false;
+        }
+      }
+
+      const snapshotUpdatedAt = Number(state.updatedAt || 0);
+      updateSaveButtonUI('saving');
+      pendingCommitSave = false;
+      releasedPendingLock = true;
+      const ok = await pushStateToCloud(targetYear);
+      if (ok && String(targetYear) === String(currentSchoolYear)) {
+        autoSaveFailed = false;
+        lastAutoSaveErrorToastAt = 0;
+        const hadConcurrentEdit = Number(state.updatedAt || 0) > snapshotUpdatedAt;
+        if (!hadConcurrentEdit) {
+          hasUnsavedChanges = false;
+          clearLocalDraftFlag(targetYear);
+          try {
+            localStorage.setItem(getStorageKeyForYear(targetYear), JSON.stringify(state));
+          } catch (e) {
+            // noop
+          }
+          updateSaveButtonUI();
+          showToast('💾 ¡Cambios guardados de forma segura en la Base de Datos!', 'success');
+        } else {
+          hasUnsavedChanges = true;
+          updateSaveButtonUI();
+          scheduleAutoSaveToCloud();
+          showToast('💾 Guardado completado; sincronizando ediciones nuevas...', 'info');
+        }
+        return true;
       } else {
-        hasUnsavedChanges = true;
-        updateSaveButtonUI();
-        scheduleAutoSaveToCloud();
-        showToast('💾 Guardado completado; sincronizando ediciones nuevas...', 'info');
+        autoSaveFailed = true;
+        updateSaveButtonUI('error');
+        if (localSavedOk) {
+          showToast('⚠️ Se guardó en borrador local, pero hubo un problema al subir a la nube.', 'warn');
+        } else {
+          showToast(
+            '❌ Error al subir a la nube y el almacenamiento local está lleno o bloqueado. Descarga un respaldo JSON.',
+            'error'
+          );
+        }
+        return false;
       }
     } else {
-      updateSaveButtonUI();
-      showToast('⚠️ Se guardó en borrador local, pero hubo un problema al subir a la nube.', 'warn');
+      if (localSavedOk) {
+        hasUnsavedChanges = false;
+        autoSaveFailed = false;
+        lastAutoSaveErrorToastAt = 0;
+        clearLocalDraftFlag(targetYear);
+        updateSaveButtonUI();
+        showToast('💾 Cambios guardados localmente.', 'success');
+        return true;
+      } else {
+        updateSaveButtonUI();
+        showToast('❌ No se pudo guardar localmente y no hay conexión a la nube configurada.', 'error');
+        return false;
+      }
     }
-  } else {
-    hasUnsavedChanges = false;
-    clearLocalDraftFlag(currentSchoolYear);
-    updateSaveButtonUI();
-    showToast('💾 Cambios guardados localmente.', 'success');
+  } finally {
+    if (!releasedPendingLock) {
+      pendingCommitSave = false;
+    }
   }
 }
 
@@ -283,8 +510,10 @@ async function pullStateFromCloud(year = currentSchoolYear, options = { force: f
     return false;
   }
 
-  // No sobrescribir cambios en pantalla que el usuario aún no ha guardado (a menos que sea forzado al iniciar)
-  if ((isPushingToCloud || hasUnsavedChanges) && !options.force) return false;
+  // No sobrescribir cambios en pantalla que el usuario aún no ha guardado (incluso en carga inicial en segundo plano)
+  if ((isPushingToCloud || pendingCommitSave || hasUnsavedChanges) && (!options.force || options.isInitial)) {
+    return false;
+  }
 
   try {
     if (!options.silent) {
@@ -303,53 +532,76 @@ async function pullStateFromCloud(year = currentSchoolYear, options = { force: f
 
     // Revalidar tras el await: si el usuario cambió de año o comenzó a editar mientras llegaba la respuesta, abortar sin sobrescribir
     if (String(year) !== String(currentSchoolYear)) return false;
-    if ((isPushingToCloud || hasUnsavedChanges) && !options.force) return false;
+    if ((isPushingToCloud || pendingCommitSave || hasUnsavedChanges) && (!options.force || options.isInitial)) {
+      return false;
+    }
 
-    // Si la base de datos en la nube aún está vacía o conserva la plantilla antigua pre-2027 (t_bt / t_rc), subimos la nueva Carga Oficial 2027
+    const cloudTeachers = normalizeFirebaseArray(cloudData?.teachers);
+    const cloudCourses = normalizeFirebaseArray(cloudData?.courses);
+    const isExplicitEmptyCourses = Boolean(
+      cloudData &&
+        cloudData.courses &&
+        typeof cloudData.courses === 'object' &&
+        !Array.isArray(cloudData.courses) &&
+        cloudData.courses._empty === true
+    );
+
+    // Si la base de datos en la nube aún está vacía o conserva la plantilla antigua pre-2027 (t_bt / t_rc) para 2027
     const isLegacyCloudSeed =
       String(year) === '2027' &&
-      Array.isArray(cloudData?.teachers) &&
-      cloudData.teachers.some((t) => t && (t.id === 't_bt' || t.id === 't_rc')) &&
-      !cloudData.teachers.some((t) => t && (t.id === 't_ro' || t.id === 't_dani'));
+      cloudTeachers.length > 0 &&
+      cloudTeachers.some((t) => t && (t.id === 't_bt' || t.id === 't_rc')) &&
+      !cloudTeachers.some((t) => t && (t.id === 't_dani' || t.id === 't_pend5' || t.id === 't_ro'));
 
-    if (!cloudData || !Array.isArray(cloudData.courses) || isLegacyCloudSeed) {
-      if (isLegacyCloudSeed && typeof getInstitutionalBaseData === 'function') {
-        state = getInstitutionalBaseData(true, true);
-        state.updatedAt = Date.now();
-        state.clientId = CLIENT_SESSION_ID;
-        try {
-          localStorage.setItem(getStorageKeyForYear(year), JSON.stringify(state));
-        } catch (e) {
-          console.error(e);
+    if (!cloudData || (cloudCourses.length === 0 && !isExplicitEmptyCourses) || isLegacyCloudSeed) {
+      if (String(year) === '2027' && (cloudData === null || cloudData === undefined || isLegacyCloudSeed)) {
+        if (isLegacyCloudSeed && typeof getDefaultDataForYear === 'function') {
+          state = getDefaultDataForYear('2027', true, true);
+          state.updatedAt = Date.now();
+          state.clientId = CLIENT_SESSION_ID;
+          try {
+            localStorage.setItem(getStorageKeyForYear(year), JSON.stringify(state));
+          } catch (e) {
+            console.error(e);
+          }
+          renderAll(true);
         }
-        renderAll(true);
+        await pushStateToCloud(year);
+        return true;
       }
-      await pushStateToCloud(year);
+      // Para un año distinto de 2027 aún vacío en la nube, conservar la base local vacía (0/38) sin autosubir la carga de 2027
+      updateCloudStatusUI('connected', '🔒 Nube Protegida');
       return true;
     }
 
     const cloudUpdatedAt = Number(cloudData.updatedAt || 0);
     const localUpdatedAt = Number(state.updatedAt || 0);
+    const canForceApply = Boolean(options.force) && !(options.isInitial && hasUnsavedChanges);
 
-    if (options.force || cloudUpdatedAt > localUpdatedAt || (cloudUpdatedAt !== localUpdatedAt && cloudData.clientId !== CLIENT_SESSION_ID)) {
+    if (canForceApply || cloudUpdatedAt > localUpdatedAt) {
       state = {
-        teachers: cloudData.teachers || [],
-        courses: cloudData.courses || [],
-        periods: cloudData.periods || [],
-        requirements: cloudData.requirements || [],
-        assignments: cloudData.assignments || {},
-        teacherUnavailable: cloudData.teacherUnavailable || {},
-        leaves: Array.isArray(cloudData.leaves) ? cloudData.leaves : [],
+        teachers: cloudTeachers,
+        courses: cloudCourses,
+        periods: normalizeFirebaseArray(cloudData.periods),
+        requirements: normalizeFirebaseArray(cloudData.requirements),
+        assignments: cloudData.assignments && typeof cloudData.assignments === 'object' ? cloudData.assignments : {},
+        teacherUnavailable:
+          cloudData.teacherUnavailable && typeof cloudData.teacherUnavailable === 'object'
+            ? cloudData.teacherUnavailable
+            : {},
+        leaves: normalizeFirebaseArray(cloudData.leaves),
         updatedAt: cloudUpdatedAt || Date.now(),
         updatedBy: cloudData.updatedBy || '',
         clientId: cloudData.clientId || ''
       };
       sanitizeLegacyDirectivaNotes(state.teachers);
-      lastSyncedUpdatedAt = Number(state.updatedAt || 0);
+      saveSyncedAtForYear(year, Number(state.updatedAt || 0));
       if (typeof syncRequirementsFromAssignments === 'function') {
         syncRequirementsFromAssignments();
       }
       hasUnsavedChanges = false;
+      autoSaveFailed = false;
+      lastAutoSaveErrorToastAt = 0;
       clearLocalDraftFlag(year);
       if (Array.isArray(undoStack)) undoStack = [];
       if (Array.isArray(redoStack)) redoStack = [];
@@ -365,6 +617,8 @@ async function pullStateFromCloud(year = currentSchoolYear, options = { force: f
       if (!options.silent && !options.isInitial) {
         showToast('☁️ Horario sincronizado desde la nube.', 'info');
       }
+    } else if (!hasUnsavedChanges && cloudUpdatedAt > 0 && cloudUpdatedAt === localUpdatedAt) {
+      saveSyncedAtForYear(year, cloudUpdatedAt);
     }
 
     updateCloudStatusUI('connected', '🔒 Nube Protegida');
@@ -383,8 +637,8 @@ async function syncAvailableYearsFromCloud() {
   try {
     const res = await authenticatedDatabaseFetch(endpoint, { cache: 'no-store' }, `t=${Date.now()}`);
     if (!res.ok) return;
-    const remoteYears = await res.json();
-    if (Array.isArray(remoteYears) && remoteYears.length > 0) {
+    const remoteYears = normalizeFirebaseArray(await res.json());
+    if (remoteYears.length > 0) {
       let changed = false;
       remoteYears.forEach((y) => {
         const clean = String(y).trim();
@@ -408,6 +662,24 @@ async function pushAvailableYearsToCloud() {
   const endpoint = getCloudYearsEndpoint();
   if (!endpoint) return;
   try {
+    const getRes = await authenticatedDatabaseFetch(endpoint, { cache: 'no-store' }, `t=${Date.now()}`);
+    if (!getRes.ok) {
+      throw new Error(`HTTP ${getRes.status}`);
+    }
+    const remoteYears = normalizeFirebaseArray(await getRes.json());
+    let merged = false;
+    remoteYears.forEach((y) => {
+      const clean = String(y).trim();
+      if (/^[0-9]{4}$/.test(clean) && !availableSchoolYears.includes(clean)) {
+        availableSchoolYears.push(clean);
+        merged = true;
+      }
+    });
+    saveAvailableSchoolYears();
+    if (merged) {
+      renderSchoolYearSelector();
+    }
+
     await authenticatedDatabaseFetch(endpoint, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -419,7 +691,7 @@ async function pushAvailableYearsToCloud() {
 }
 
 async function checkCloudAndPullIfNeeded(year = currentSchoolYear) {
-  if (!isAuthenticated() || document.hidden || isPushingToCloud || hasUnsavedChanges) return;
+  if (!isAuthenticated() || document.hidden || isPushingToCloud || pendingCommitSave || hasUnsavedChanges) return;
   const tsEndpoint = getCloudUpdatedAtEndpoint(year);
   if (!tsEndpoint) return;
   try {
@@ -446,39 +718,75 @@ function startCloudSyncLoop() {
 function loadState(year = null) {
   cancelPendingAutoSave();
   loadAvailableSchoolYears();
-  try {
-    if (year) {
-      currentSchoolYear = String(year);
-      localStorage.setItem(ACTIVE_YEAR_KEY, currentSchoolYear);
-    } else {
-      currentSchoolYear = localStorage.getItem(ACTIVE_YEAR_KEY) || '2027';
+
+  if (year !== null && year !== undefined && String(year).trim() !== '') {
+    const candidate = String(year).trim();
+    currentSchoolYear = /^[0-9]{4}$/.test(candidate) ? candidate : '2027';
+  } else {
+    let storedYear = '';
+    try {
+      storedYear = String(localStorage.getItem(ACTIVE_YEAR_KEY) || '').trim();
+    } catch (e) {
+      storedYear = '';
     }
+    currentSchoolYear = /^[0-9]{4}$/.test(storedYear) ? storedYear : '2027';
+  }
+  try {
+    localStorage.setItem(ACTIVE_YEAR_KEY, currentSchoolYear);
+  } catch (e) {
+    // noop
+  }
 
-    ensureYearInList(currentSchoolYear);
-    renderSchoolYearSelector();
+  ensureYearInList(currentSchoolYear);
+  renderSchoolYearSelector();
 
-    undoStack = [];
-    redoStack = [];
-    hasUnsavedChanges = false;
-    lastSyncedUpdatedAt = 0;
-    updateUndoButton();
-    updateSaveButtonUI();
+  undoStack = [];
+  redoStack = [];
+  hasUnsavedChanges = false;
+  autoSaveFailed = false;
+  lastAutoSaveErrorToastAt = 0;
 
+  let restoredSyncedAt = 0;
+  try {
+    restoredSyncedAt = Number(localStorage.getItem(getSyncedAtKeyForYear(currentSchoolYear)) || 0);
+    if (!Number.isFinite(restoredSyncedAt) || restoredSyncedAt < 0) {
+      restoredSyncedAt = 0;
+    }
+  } catch (e) {
+    restoredSyncedAt = 0;
+  }
+  lastSyncedUpdatedAt = restoredSyncedAt;
+
+  if (typeof resetTentativeDraft === 'function') {
+    resetTentativeDraft();
+  }
+  updateUndoButton();
+  updateSaveButtonUI();
+
+  try {
     const raw = localStorage.getItem(getStorageKeyForYear(currentSchoolYear));
     const hasLocalDraft =
       typeof getDraftFlagKeyForYear === 'function' &&
       localStorage.getItem(getDraftFlagKeyForYear(currentSchoolYear)) === '1';
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.teachers) && Array.isArray(parsed.courses)) {
+      const hasValidCollections =
+        parsed &&
+        typeof parsed === 'object' &&
+        (Array.isArray(parsed.teachers) || Boolean(parsed.teachers && typeof parsed.teachers === 'object')) &&
+        (Array.isArray(parsed.courses) || Boolean(parsed.courses && typeof parsed.courses === 'object'));
+      if (hasValidCollections) {
         state = {
-          teachers: parsed.teachers || [],
-          courses: parsed.courses || [],
-          periods: parsed.periods || [],
-          requirements: parsed.requirements || [],
-          assignments: parsed.assignments || {},
-          teacherUnavailable: parsed.teacherUnavailable || {},
-          leaves: Array.isArray(parsed.leaves) ? parsed.leaves : [],
+          teachers: normalizeFirebaseArray(parsed.teachers),
+          courses: normalizeFirebaseArray(parsed.courses),
+          periods: normalizeFirebaseArray(parsed.periods),
+          requirements: normalizeFirebaseArray(parsed.requirements),
+          assignments: parsed.assignments && typeof parsed.assignments === 'object' ? parsed.assignments : {},
+          teacherUnavailable:
+            parsed.teacherUnavailable && typeof parsed.teacherUnavailable === 'object'
+              ? parsed.teacherUnavailable
+              : {},
+          leaves: normalizeFirebaseArray(parsed.leaves),
           updatedAt: Number(parsed.updatedAt || 0),
           updatedBy: parsed.updatedBy || '',
           clientId: parsed.clientId || CLIENT_SESSION_ID
@@ -509,11 +817,15 @@ function loadState(year = null) {
     console.error('Error al cargar almacenamiento local:', err);
   }
 
-  // Por defecto inicia con la Carga Horaria Oficial 2027 pre-armada sin topones
-  state = typeof getDefaultDataForYear === 'function'
-    ? getDefaultDataForYear(currentSchoolYear, true)
-    : getInstitutionalBaseData(true);
-  state.updatedAt = Date.now();
+  // Inicializar 2027 con la Carga Horaria Oficial; otros años inician con plantilla institucional limpia (0/38)
+  const isOfficial2027 = String(currentSchoolYear) === '2027';
+  state =
+    typeof getDefaultDataForYear === 'function'
+      ? isOfficial2027
+        ? getDefaultDataForYear('2027', true, true)
+        : getDefaultDataForYear(currentSchoolYear, false, false)
+      : getInstitutionalBaseData(isOfficial2027, isOfficial2027);
+  state.updatedAt = 0;
   state.clientId = CLIENT_SESSION_ID;
   try {
     localStorage.setItem(getStorageKeyForYear(currentSchoolYear), JSON.stringify(state));
@@ -521,6 +833,7 @@ function loadState(year = null) {
     console.error(e);
   }
   updateGlobalCounters();
+  updateAuditStatusUI();
 
   if (isAuthenticated() && getActiveFirebaseUrl()) {
     pullStateFromCloud(currentSchoolYear, { force: true, silent: true, isInitial: true });
@@ -544,6 +857,8 @@ function updateAuditStatusUI() {
   el.textContent = `🕒 Último guardado (${currentSchoolYear}): ${dateStr} a las ${timeStr}${who}`;
 }
 
+let lastLocalStorageErrorToastAt = 0;
+
 function saveState(markUnsaved = true) {
   if (!isAuthenticated()) {
     lockApplicationUI('Debes iniciar sesión para realizar modificaciones.');
@@ -558,6 +873,11 @@ function saveState(markUnsaved = true) {
     }
   } catch (err) {
     console.error('Error al guardar borrador local:', err);
+    const now = Date.now();
+    if (now - lastLocalStorageErrorToastAt > 15000) {
+      lastLocalStorageErrorToastAt = now;
+      showToast('⚠️ Almacenamiento local lleno o bloqueado. Se intentará guardar directo en la nube.', 'error');
+    }
   }
   updateGlobalCounters();
   if (markUnsaved) {
@@ -661,13 +981,16 @@ function importFromJSON(file) {
       }
       pushUndoSnapshot();
       state = {
-        teachers: parsed.teachers || [],
-        courses: parsed.courses || [],
-        periods: parsed.periods || [],
-        requirements: parsed.requirements || [],
-        assignments: parsed.assignments || {},
-        teacherUnavailable: parsed.teacherUnavailable || {},
-        leaves: Array.isArray(parsed.leaves) ? parsed.leaves : [],
+        teachers: normalizeFirebaseArray(parsed.teachers),
+        courses: normalizeFirebaseArray(parsed.courses),
+        periods: normalizeFirebaseArray(parsed.periods),
+        requirements: normalizeFirebaseArray(parsed.requirements),
+        assignments: parsed.assignments && typeof parsed.assignments === 'object' ? parsed.assignments : {},
+        teacherUnavailable:
+          parsed.teacherUnavailable && typeof parsed.teacherUnavailable === 'object'
+            ? parsed.teacherUnavailable
+            : {},
+        leaves: normalizeFirebaseArray(parsed.leaves),
         updatedAt: Date.now(),
         updatedBy: authSession ? authSession.email : '',
         clientId: CLIENT_SESSION_ID

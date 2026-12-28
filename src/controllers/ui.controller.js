@@ -85,6 +85,20 @@ function ensureValidSelections() {
   if (ui.swapSourceSlot && ui.swapSourceSlot.courseId !== ui.activeCourseId) {
     ui.swapSourceSlot = null;
   }
+  if (ui.panoramaHighlightTeacherId && !state.teachers.some((t) => t.id === ui.panoramaHighlightTeacherId)) {
+    ui.panoramaHighlightTeacherId = '';
+  }
+  if (ui.selectedTeacherViewReqId) {
+    const selStr = String(ui.selectedTeacherViewReqId);
+    if (selStr.startsWith('DIRECT__')) {
+      const directCourseId = selStr.split('__')[1] || '';
+      if (!directCourseId || !state.courses.some((c) => c.id === directCourseId)) {
+        ui.selectedTeacherViewReqId = null;
+      }
+    } else if (!state.requirements.some((r) => r.id === ui.selectedTeacherViewReqId)) {
+      ui.selectedTeacherViewReqId = null;
+    }
+  }
 }
 
 function getActiveBrushPayload() {
@@ -129,14 +143,41 @@ function getActiveBrushPayload() {
 function renderSchedulerTab() {
   const selectCourse = document.getElementById('selectActiveCourse');
   const quickPills = document.getElementById('courseQuickPills');
-  selectCourse.innerHTML = '';
-  quickPills.innerHTML = '';
+  if (selectCourse) selectCourse.innerHTML = '';
+  if (quickPills) quickPills.innerHTML = '';
 
   if (state.courses.length === 0) {
     if (selectCourse) selectCourse.innerHTML = '<option value="">Sin cursos creados</option>';
+    const titleEl = document.getElementById('calendarCourseTitle');
+    if (titleEl) titleEl.textContent = `Horario del Curso (${currentSchoolYear})`;
+    const staffSummaryEl = document.getElementById('courseStaffSummary');
+    if (staffSummaryEl) {
+      staffSummaryEl.innerHTML = '';
+      staffSummaryEl.classList.add('hidden');
+    }
+    const progressEl = document.getElementById('courseProgressSummary');
+    if (progressEl) progressEl.innerHTML = '';
+    const cargaBannerEl = document.getElementById('yearCargaNoticeBanner');
+    if (cargaBannerEl) {
+      cargaBannerEl.innerHTML = '';
+      cargaBannerEl.classList.add('hidden');
+    }
+    const missingBarEl = document.getElementById('courseMissingSubjectsBar');
+    if (missingBarEl) {
+      missingBarEl.innerHTML = '';
+      missingBarEl.classList.add('hidden');
+    }
+    const pedAlertEl = document.getElementById('coursePedagogicalAlert');
+    if (pedAlertEl) {
+      pedAlertEl.innerHTML = '';
+      pedAlertEl.classList.add('hidden');
+    }
+    const headerEl = document.getElementById('courseScheduleHeader');
+    if (headerEl) headerEl.innerHTML = '';
     const bodyEl = document.getElementById('courseScheduleBody');
     if (bodyEl) bodyEl.innerHTML = '';
     renderLiveTeacherHoursSidebar();
+    if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
     return;
   }
 
@@ -222,10 +263,13 @@ function renderSchedulerTab() {
   const cargaBannerEl = document.getElementById('yearCargaNoticeBanner');
   if (cargaBannerEl) {
     const is2027 = String(currentSchoolYear) === '2027';
-    const has2027Roster = state.teachers.some((t) => t.id === 't_ro' || t.id === 't_dani');
+    const has2027Roster =
+      !state.teachers.some((t) => t && t.id === 't_ro') &&
+      state.courses.some((c) => c && c.id === 'c5' && c.headTeacherId === 't_ps') &&
+      state.teachers.some((t) => t && t.id === 't_ac' && Number(t.maxHours || 0) >= 33);
     const overloads = typeof getCargaOverloadWarnings === 'function' ? getCargaOverloadWarnings() : { hasWarnings: false, courseOverloads: [], teacherOverloads: [] };
 
-    if (!has2027Roster) {
+    if (is2027 && !has2027Roster) {
       cargaBannerEl.innerHTML = `
         <div class="carga-banner-flex">
           <div>
@@ -1258,52 +1302,76 @@ function populateDirectModalTeachers() {
 
   if (!hasSelectedOption) {
     const firstEnabled = [...teacherSel.options].find((o) => !o.disabled);
-    if (firstEnabled) firstEnabled.selected = true;
+    if (firstEnabled) {
+      firstEnabled.selected = true;
+      hasSelectedOption = true;
+    } else {
+      const placeholderOpt = document.createElement('option');
+      placeholderOpt.value = '';
+      placeholderOpt.textContent = '— Sin docentes disponibles en este bloque —';
+      placeholderOpt.disabled = true;
+      placeholderOpt.selected = true;
+      teacherSel.prepend(placeholderOpt);
+      teacherSel.value = '';
+    }
   }
 
-  const coTeacherSel = document.getElementById('modalDirectCoTeacherSelect');
-  if (coTeacherSel) {
-    const chosenMainId = teacherSel.value || '';
-    const preferredCoId =
-      currentAssign && (!req || currentAssign.reqId === req.id)
-        ? currentAssign.coTeacherId || ''
-        : req && req.coTeacherId
-        ? req.coTeacherId
-        : '';
-
-    coTeacherSel.innerHTML = `<option value="">— Sin apoyo SEP en sala —</option>`;
-    state.teachers
-      .filter((t) => !t.isMultiCourseWorkshop && t.id !== chosenMainId)
-      .forEach((t) => {
-        const conflict = findTeacherConflict(t.id, dayIndex, periodId, courseId);
-        const unavail = isTeacherUnavailable(t.id, dayIndex, periodId);
-        const assignedExcl = getAssignedHoursForTeacher(t.id, currentSlotKey);
-        const totalHrs = getAssignedHoursForTeacher(t.id);
-        const atLimit = assignedExcl >= maxLimit;
-        const nearLimit = !atLimit && assignedExcl >= warnThreshold;
-        const opt = document.createElement('option');
-        opt.value = t.id;
-        if (conflict) {
-          const otherC = state.courses.find((c) => c.id === conflict.courseId);
-          opt.textContent = `⛔ [${t.initials}] ${t.name} — Topón en ${otherC ? otherC.short || otherC.name : 'otro curso'}`;
-          opt.disabled = true;
-        } else if (unavail) {
-          opt.textContent = `🔒 [${t.initials}] ${t.name} — No disponible`;
-          opt.disabled = true;
-        } else if (atLimit) {
-          opt.textContent = `🚫 [${t.initials}] ${t.name} — Límite máximo (${assignedExcl}/${maxLimit}h)`;
-          opt.disabled = true;
-        } else {
-          opt.textContent = nearLimit
-            ? `⚠️ [${t.initials}] ${t.name} (${totalHrs}/${maxLimit}h · cerca del límite)`
-            : `🤝 [${t.initials}] ${t.name} (${totalHrs}/${maxLimit}h)`;
-          if (t.id === preferredCoId) opt.selected = true;
-        }
-        coTeacherSel.appendChild(opt);
-      });
-  }
+  const preferredCoId =
+    currentAssign && (!req || currentAssign.reqId === req.id)
+      ? currentAssign.coTeacherId || ''
+      : req && req.coTeacherId
+      ? req.coTeacherId
+      : '';
+  populateDirectModalCoTeachers(hasSelectedOption ? teacherSel.value || '' : '', preferredCoId);
   updateDirectModalDoubleBlockUI();
   if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
+}
+
+function populateDirectModalCoTeachers(overrideMainId = null, preferredCoId = null) {
+  if (!ui.modalTargetSlot) return;
+  const { courseId, dayIndex, periodId } = ui.modalTargetSlot;
+  const teacherSel = document.getElementById('modalDirectTeacherSelect');
+  const coTeacherSel = document.getElementById('modalDirectCoTeacherSelect');
+  if (!coTeacherSel) return;
+
+  const chosenMainId = overrideMainId !== null ? overrideMainId : teacherSel ? teacherSel.value || '' : '';
+  const targetCoId = preferredCoId !== null ? preferredCoId : coTeacherSel.value || '';
+  const currentSlotKey = slotKey(courseId, dayIndex, periodId);
+  const maxLimit = getTeacherClassHoursLimit();
+  const warnThreshold = typeof TEACHER_HOURS_WARNING_THRESHOLD === 'number' ? TEACHER_HOURS_WARNING_THRESHOLD : 35;
+
+  coTeacherSel.innerHTML = `<option value="">— Sin apoyo SEP en sala —</option>`;
+  state.teachers
+    .filter((t) => !t.isMultiCourseWorkshop && t.id !== chosenMainId)
+    .forEach((t) => {
+      const conflict = findTeacherConflict(t.id, dayIndex, periodId, courseId);
+      const unavail = isTeacherUnavailable(t.id, dayIndex, periodId);
+      const assignedExcl = getAssignedHoursForTeacher(t.id, currentSlotKey);
+      const totalHrs = getAssignedHoursForTeacher(t.id);
+      const atLimit = assignedExcl >= maxLimit;
+      const nearLimit = !atLimit && assignedExcl >= warnThreshold;
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      if (conflict) {
+        const otherC = state.courses.find((c) => c.id === conflict.courseId);
+        opt.textContent = `⛔ [${t.initials}] ${t.name} — Topón en ${otherC ? otherC.short || otherC.name : 'otro curso'}`;
+        opt.disabled = true;
+      } else if (unavail) {
+        opt.textContent = `🔒 [${t.initials}] ${t.name} — No disponible`;
+        opt.disabled = true;
+      } else if (atLimit) {
+        opt.textContent = `🚫 [${t.initials}] ${t.name} — Límite máximo (${assignedExcl}/${maxLimit}h)`;
+        opt.disabled = true;
+      } else {
+        opt.textContent = nearLimit
+          ? `⚠️ [${t.initials}] ${t.name} (${totalHrs}/${maxLimit}h · cerca del límite)`
+          : `🤝 [${t.initials}] ${t.name} (${totalHrs}/${maxLimit}h)`;
+        if (t.id === targetCoId) opt.selected = true;
+      }
+      coTeacherSel.appendChild(opt);
+    });
+
+  if (typeof updateRichSelectTrigger === 'function') updateRichSelectTrigger(coTeacherSel);
 }
 
 function openQuickAssignModal(courseId, dayIndex, periodId) {
@@ -1312,6 +1380,8 @@ function openQuickAssignModal(courseId, dayIndex, periodId) {
 
   ui.modalTargetSlot = { courseId, dayIndex, periodId };
   const modal = document.getElementById('cellAssignModal');
+  const dblChk = document.getElementById('modalDirectDoubleBlock');
+  if (dblChk) dblChk.checked = false;
   const course = state.courses.find((c) => c.id === courseId);
   const dayName = DAYS[dayIndex]?.name || '';
 
@@ -1873,9 +1943,10 @@ function renderUnifiedWeeklySabana(container) {
    -------------------------------------------------------------------------- */
 function renderTeacherViewTab() {
   const select = document.getElementById('selectViewTeacher');
-  select.innerHTML = '';
+  if (select) select.innerHTML = '';
 
   state.teachers.forEach((t) => {
+    if (!select) return;
     const hrs = getAssignedHoursForTeacher(t.id);
     const opt = document.createElement('option');
     opt.value = t.id;
@@ -1885,7 +1956,30 @@ function renderTeacherViewTab() {
   });
 
   const teacher = state.teachers.find((t) => t.id === ui.activeViewTeacherId);
-  if (!teacher) return;
+  if (!teacher) {
+    if (select && state.teachers.length === 0) {
+      select.innerHTML = '<option value="">Sin docentes registrados</option>';
+    }
+    const statsEl = document.getElementById('teacherViewStats');
+    if (statsEl) statsEl.innerHTML = '';
+    const leaveBannerEl = document.getElementById('teacherActiveLeaveBanner');
+    if (leaveBannerEl) {
+      leaveBannerEl.innerHTML = '';
+      leaveBannerEl.classList.add('hidden');
+    }
+    const coursesBarEl = document.getElementById('teacherCoursesSummaryBar');
+    if (coursesBarEl) {
+      coursesBarEl.innerHTML = '<span style="font-size:0.8rem; color:#64748b;">No hay docentes registrados en este año escolar.</span>';
+    }
+    const availBannerEl = document.getElementById('availabilityModeBanner');
+    if (availBannerEl) availBannerEl.classList.add('hidden');
+    const headerRow = document.getElementById('teacherScheduleHeader');
+    if (headerRow) headerRow.innerHTML = '';
+    const tbody = document.getElementById('teacherScheduleBody');
+    if (tbody) tbody.innerHTML = '';
+    if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
+    return;
+  }
 
   // Validar que si hay un ramo seleccionado para pintar rápido exista o sea modo directo
   if (
@@ -2443,13 +2537,41 @@ function updateTeacherSlotDoubleBlockUI() {
 
   const { teacherId, dayIndex, periodId } = ui.teacherViewModalSlot;
   const courseId = document.getElementById('teacherSlotCourseSelect')?.value || '';
+  const subjVal = document.getElementById('teacherSlotSubjectSelect')?.value || '';
   if (!courseId || !teacherId) {
     row.classList.add('hidden');
     chk.checked = false;
     return;
   }
 
-  const nextPeriod = getNextAvailableClassPeriod(courseId, dayIndex, periodId);
+  const existingCur = state.assignments[slotKey(courseId, dayIndex, periodId)];
+  const isCoJoinCurrent = Boolean(
+    existingCur &&
+      existingCur.teacherId !== teacherId &&
+      existingCur.reqId &&
+      existingCur.reqId === subjVal &&
+      (canCourseSubjectHaveCoTeacher34(courseId, existingCur.subject, existingCur.shortCode) || existingCur.shortCode === 'EF')
+  );
+
+  let nextPeriod = null;
+  if (isCoJoinCurrent) {
+    const rawIdx = state.periods.findIndex((p) => p.id === periodId);
+    const cand = rawIdx !== -1 && rawIdx + 1 < state.periods.length ? state.periods[rawIdx + 1] : null;
+    if (cand && cand.type !== 'break' && !isPeriodDisabledOnDay(cand, dayIndex)) {
+      const nextAssign = state.assignments[slotKey(courseId, dayIndex, cand.id)];
+      if (
+        nextAssign &&
+        nextAssign.teacherId !== teacherId &&
+        nextAssign.reqId === existingCur.reqId &&
+        (canCourseSubjectHaveCoTeacher34(courseId, nextAssign.subject, nextAssign.shortCode) || nextAssign.shortCode === 'EF')
+      ) {
+        nextPeriod = cand;
+      }
+    }
+  } else {
+    nextPeriod = getNextAvailableClassPeriod(courseId, dayIndex, periodId);
+  }
+
   if (!nextPeriod) {
     row.classList.add('hidden');
     chk.checked = false;
@@ -2467,7 +2589,9 @@ function updateTeacherSlotDoubleBlockUI() {
     return;
   }
 
-  lbl.textContent = `⚡ Asignar también en el bloque siguiente (${nextPeriod.label}: ${nextPeriod.start}-${nextPeriod.end} · 90 min)`;
+  lbl.textContent = isCoJoinCurrent
+    ? `🤝 Sumar co-docencia también en el bloque siguiente (${nextPeriod.label}: ${nextPeriod.start}-${nextPeriod.end} · 90 min)`
+    : `⚡ Asignar también en el bloque siguiente (${nextPeriod.label}: ${nextPeriod.start}-${nextPeriod.end} · 90 min)`;
   row.classList.remove('hidden');
 }
 
@@ -2479,6 +2603,8 @@ function openTeacherSlotAssignModal(teacherId, dayIndex, periodId) {
   if (!teacher || !period || !modal || !courseSel) return;
 
   ui.teacherViewModalSlot = { teacherId, dayIndex, periodId };
+  const dblChk = document.getElementById('teacherSlotDoubleBlock');
+  if (dblChk) dblChk.checked = false;
   const dayName = DAYS[dayIndex]?.name || '';
 
   document.getElementById('teacherSlotModalTitle').textContent = `Ubicar a ${teacher.name} — ${dayName} (${period.label})`;
@@ -2859,6 +2985,24 @@ function renderTeachersManagementTab() {
       for (const uk in state.teacherUnavailable) {
         if (uk.startsWith(`${t.id}__`)) delete state.teacherUnavailable[uk];
       }
+      if (Array.isArray(state.leaves)) {
+        state.leaves = state.leaves
+          .filter((lv) => lv && lv.teacherId !== t.id)
+          .map((lv) => {
+            if (!lv.blockSubstitutes || typeof lv.blockSubstitutes !== 'object') return lv;
+            const nextSubs = {};
+            for (const bk of Object.keys(lv.blockSubstitutes)) {
+              const entry = lv.blockSubstitutes[bk];
+              if (!entry) continue;
+              if (entry === t.id || (typeof entry === 'object' && entry.teacherId === t.id)) continue;
+              nextSubs[bk] = entry;
+            }
+            return { ...lv, blockSubstitutes: nextSubs };
+          });
+      }
+      if (ui.panoramaHighlightTeacherId === t.id) {
+        ui.panoramaHighlightTeacherId = '';
+      }
       saveState();
       renderAll();
     });
@@ -2989,6 +3133,14 @@ function syncSecondTeacherFieldVisibility() {
   }
 }
 
+function syncCourseMetaSaveButtonUI(isDirty) {
+  const btn = document.getElementById('btnSaveCourseMeta');
+  if (!btn) return;
+  btn.classList.toggle('btn-primary', Boolean(isDirty));
+  btn.classList.toggle('btn-outline', !isDirty);
+  btn.textContent = isDirty ? '💾 Guardar Curso *' : '💾 Guardar Curso';
+}
+
 /* --------------------------------------------------------------------------
    TAB 5: CURSOS Y PLAN DE ESTUDIO POR CURSO
    -------------------------------------------------------------------------- */
@@ -3030,6 +3182,7 @@ function renderCoursesManagementTab() {
     item.addEventListener('click', (e) => {
       if (e.target.closest('button')) return;
       ui.selectedPlanCourseId = course.id;
+      ui.courseMetaDraft = null;
       resetRequirementForm();
       renderCoursesManagementTab();
     });
@@ -3057,6 +3210,9 @@ function renderCoursesManagementTab() {
       state.requirements = state.requirements.filter((r) => r.courseId !== course.id);
       for (const k in state.assignments) {
         if (state.assignments[k].courseId === course.id) delete state.assignments[k];
+      }
+      if (ui.courseMetaDraft && ui.courseMetaDraft.courseId === course.id) {
+        ui.courseMetaDraft = null;
       }
       saveState();
       renderAll();
@@ -3104,11 +3260,31 @@ function renderCoursesManagementTab() {
   const headTeacherSel = document.getElementById('editCourseHeadTeacherSelect');
   const editAssistantInput = document.getElementById('editCourseAssistantInput');
   const copySourceSel = document.getElementById('selectCopyPlanSourceCourse');
+
+  if (ui.courseMetaDraft && ui.courseMetaDraft.courseId !== ui.selectedPlanCourseId) {
+    ui.courseMetaDraft = null;
+  }
+  const activeDraft =
+    selectedCourse && ui.courseMetaDraft && ui.courseMetaDraft.courseId === selectedCourse.id
+      ? ui.courseMetaDraft
+      : null;
+  const desiredName = activeDraft ? activeDraft.name : selectedCourse ? selectedCourse.name : '';
+  const desiredHeadTeacherId = activeDraft
+    ? activeDraft.headTeacherId || ''
+    : selectedCourse
+    ? selectedCourse.headTeacherId || ''
+    : '';
+  const desiredAssistantName = activeDraft
+    ? activeDraft.assistantName || ''
+    : selectedCourse
+    ? selectedCourse.assistantName || ''
+    : '';
+
   if (editNameInput) {
-    editNameInput.value = selectedCourse ? selectedCourse.name : '';
+    editNameInput.value = desiredName;
   }
   if (editAssistantInput) {
-    editAssistantInput.value = selectedCourse ? selectedCourse.assistantName || '' : '';
+    editAssistantInput.value = desiredAssistantName;
   }
   if (headTeacherSel) {
     headTeacherSel.innerHTML =
@@ -3117,12 +3293,16 @@ function renderCoursesManagementTab() {
         .filter((t) => !t.isMultiCourseWorkshop)
         .map(
           (t) =>
-            `<option value="${t.id}" ${selectedCourse && selectedCourse.headTeacherId === t.id ? 'selected' : ''}>[${escapeHtml(
+            `<option value="${t.id}" ${desiredHeadTeacherId === t.id ? 'selected' : ''}>[${escapeHtml(
               t.initials
             )}] ${escapeHtml(t.name)}</option>`
         )
         .join('');
+    headTeacherSel.value = desiredHeadTeacherId;
+    if (typeof updateRichSelectTrigger === 'function') updateRichSelectTrigger(headTeacherSel);
+    if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects();
   }
+  syncCourseMetaSaveButtonUI(Boolean(activeDraft));
   if (copySourceSel) {
     const otherCourses = state.courses.filter((c) => c.id !== ui.selectedPlanCourseId);
     copySourceSel.innerHTML =
@@ -3362,6 +3542,9 @@ function renderPeriodsTab() {
       for (const k in state.assignments) {
         if (state.assignments[k].periodId === p.id) delete state.assignments[k];
       }
+      if (typeof syncRequirementsFromAssignments === 'function') {
+        syncRequirementsFromAssignments();
+      }
       saveState();
       renderAll();
     });
@@ -3584,6 +3767,7 @@ async function applyOfficial2027Preset(autoFillAfter = true) {
   ui.selectedPaletteReqId = null;
   ui.selectedPaletteTeacherId = null;
   ui.swapSourceSlot = null;
+  ui.courseMetaDraft = null;
 
   try {
     localStorage.setItem(getStorageKeyForYear(currentSchoolYear), JSON.stringify(state));

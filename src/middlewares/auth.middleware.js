@@ -128,7 +128,22 @@ async function ensureValidIdToken() {
  * Adjunta el token JWT (?auth=idToken) y reintenta si el token acaba de expirar.
  */
 async function authenticatedDatabaseFetch(endpointUrl, options = {}, extraQuery = '') {
-  const idToken = await ensureValidIdToken();
+  let idToken;
+  try {
+    idToken = await ensureValidIdToken();
+  } catch (tokenErr) {
+    const isTransientNetworkErr =
+      isAuthenticated() &&
+      tokenErr &&
+      (tokenErr.name === 'TypeError' ||
+        tokenErr.name === 'AbortError' ||
+        /failed to fetch|networkerror|load failed|network request failed/i.test(String(tokenErr.message || '')));
+    if (!isTransientNetworkErr) {
+      lockApplicationUI('Tu sesión ha expirado. Por favor vuelve a iniciar sesión.');
+    }
+    throw tokenErr;
+  }
+
   const separator = endpointUrl.includes('?') ? '&' : '?';
   const queryParts = [`auth=${encodeURIComponent(idToken)}`];
   if (extraQuery) queryParts.push(extraQuery);
@@ -144,14 +159,16 @@ async function authenticatedDatabaseFetch(endpointUrl, options = {}, extraQuery 
       if (extraQuery) retryParts.push(extraQuery);
       res = await fetch(`${endpointUrl}${separator}${retryParts.join('&')}`, options);
     } catch (refreshErr) {
-      const isNetworkErr =
+      const isTransientNetworkErr =
+        isAuthenticated() &&
         refreshErr &&
         (refreshErr.name === 'TypeError' ||
-          /failed to fetch|network|load failed|abort/i.test(String(refreshErr.message || '')));
-      if (isNetworkErr) {
+          refreshErr.name === 'AbortError' ||
+          /failed to fetch|networkerror|load failed|network request failed/i.test(String(refreshErr.message || '')));
+      if (isTransientNetworkErr) {
         throw refreshErr;
       }
-      lockApplicationUI('Tu sesión ha expirado. Por favor inicia sesión nuevamente.');
+      lockApplicationUI('Tu sesión ha expirado. Por favor vuelve a iniciar sesión.');
       throw new Error('SESSION_EXPIRED');
     }
   }

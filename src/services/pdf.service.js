@@ -451,19 +451,38 @@ function drawInstitutionalHeader(doc, logoDataUrl, options) {
   doc.setDrawColor(203, 213, 225);
   doc.roundedRect(rightX - badgeW, 7.2, badgeW, 14.2, 2, 2, 'FD');
 
+  const subText = String(options.rightSub || `Emitido: ${new Date().toLocaleDateString('es-CL')}`);
+  let subFontSize = isNarrow ? 6.8 : 7.5;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(subFontSize);
+  let subLines = doc.splitTextToSize(subText, badgeW - 4);
+  const hadWrap = subLines.length > 1;
+  if (hadWrap) {
+    subFontSize = isNarrow ? 6.0 : 6.8;
+    doc.setFontSize(subFontSize);
+    subLines = doc.splitTextToSize(subText, badgeW - 3);
+  }
+  const showTwoLines = subLines.length > 1;
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(isNarrow ? 8.4 : 9.5);
   doc.setTextColor(26, 54, 93);
-  doc.text(String(options.rightBadge || `AÑO ESCOLAR ${currentSchoolYear}`), rightX - badgeW / 2, 12.4, {
-    align: 'center'
-  });
+  doc.text(
+    String(options.rightBadge || `AÑO ESCOLAR ${currentSchoolYear}`),
+    rightX - badgeW / 2,
+    showTwoLines ? 11.4 : 12.4,
+    { align: 'center' }
+  );
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(isNarrow ? 6.8 : 7.5);
+  doc.setFontSize(subFontSize);
   doc.setTextColor(51, 65, 85);
-  const subText = String(options.rightSub || `Emitido: ${new Date().toLocaleDateString('es-CL')}`);
-  const subLines = doc.splitTextToSize(subText, badgeW - 4);
-  doc.text(subLines[0] || subText, rightX - badgeW / 2, 18.0, { align: 'center' });
+  if (showTwoLines) {
+    doc.text(subLines[0] || '', rightX - badgeW / 2, 15.8, { align: 'center' });
+    doc.text(subLines[1] || '', rightX - badgeW / 2, 19.3, { align: 'center' });
+  } else {
+    doc.text(subLines[0] || subText, rightX - badgeW / 2, 18.0, { align: 'center' });
+  }
 
   // Línea divisoria inferior del encabezado
   doc.setDrawColor(203, 213, 225);
@@ -566,13 +585,16 @@ function renderCourseSchedulePageInPdf(doc, course, logoDataUrl, config) {
 
   state.periods.forEach((period, rowIdx) => {
     const timeLabel = `${period.label}\n${period.start} - ${period.end}`;
-    const friNote = period.friStart && (period.friStart !== period.start || period.friEnd !== period.end)
-      ? `\n(Vie: ${period.friStart}-${period.friEnd})`
-      : '';
+    const friNote =
+      period.friStart &&
+      period.friStart !== '—' &&
+      (period.friStart !== period.start || period.friEnd !== period.end)
+        ? `\n(Vie: ${period.friStart}-${period.friEnd})`
+        : '';
 
     if (period.type === 'break') {
       const breakText = `RECREO / DESCANSO (${period.start} a ${period.end}${
-        period.friStart ? ` · Viernes: ${period.friStart} a ${period.friEnd}` : ''
+        period.friStart && period.friStart !== '—' ? ` · Viernes: ${period.friStart} a ${period.friEnd}` : ''
       })`;
       bodyRows.push([
         `${period.start} - ${period.end}`,
@@ -2461,6 +2483,7 @@ function renderTeachersDailyMatrixPageInPdf(doc, dayIndex, logoDataUrl, config) 
 
   // Construir columnas del día (bloques activos + recreos/almuerzo intercalados)
   const dayCols = [];
+  let classPeriodIdx = 0;
   state.periods.forEach((p) => {
     if (p.type === 'break') {
       if (isFriday && String(p.friEnd || '').toLowerCase().includes('salida')) {
@@ -2479,13 +2502,17 @@ function renderTeachersDailyMatrixPageInPdf(doc, dayIndex, logoDataUrl, config) 
       return;
     }
 
+    classPeriodIdx++;
     if (isPeriodDisabledOnDay(p, dayIndex)) return;
     const startTime = isFriday && p.friStart && p.friStart !== '—' ? p.friStart : p.start;
+    const labelDigits = String(p.label || '').match(/\d+/);
+    const periodNum = p.num ?? (labelDigits ? labelDigits[0] : classPeriodIdx);
     dayCols.push({
       type: 'class',
       period: p,
+      periodNum,
       time: startTime,
-      short: `B${p.num}`
+      short: `B${periodNum}`
     });
   });
 
@@ -2522,7 +2549,7 @@ function renderTeachersDailyMatrixPageInPdf(doc, dayIndex, logoDataUrl, config) 
         styles: { halign: 'center', fillColor: [26, 54, 93], textColor: [255, 255, 255], fontSize: 6.4 }
       });
       headRow2.push({
-        content: String(col.period.num),
+        content: String(col.periodNum ?? col.period.num ?? ''),
         styles: { halign: 'center', fillColor: [51, 65, 85], textColor: [255, 255, 255], fontSize: 6.6 }
       });
     }

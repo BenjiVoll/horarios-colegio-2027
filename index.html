@@ -144,9 +144,9 @@
           class="btn btn-outline-light btn-sm"
           id="btnOpenTentativeModal"
           type="button"
-          title="Simulador en paralelo: ingresa horas por profesor, asignatura y cursos para generar un horario tentativo sin tocar el oficial"
+          title="Ver, comparar y presentar las 3 propuestas de horario (1º a 8º) sin modificar el horario oficial"
         >
-          🧪 Horario Tentativo
+          🧪 Propuestas (3)
         </button>
 
         <!-- Menú Unificado de Exportación -->
@@ -1460,7 +1460,7 @@
   <div id="tentativeSchedulerModal" class="modal-backdrop hidden no-print">
     <div class="modal-dialog" style="max-width:920px;">
       <div class="modal-header">
-        <h3>🧪 Generador de Horario Tentativo (Borrador en Paralelo)</h3>
+        <h3>🧪 Propuestas de Horario 1º a 8º Básico (3 Versiones Tentativas)</h3>
         <button class="modal-close" id="btnCloseTentativeModal" type="button">✕</button>
       </div>
       <div class="modal-body form-stack" style="gap:0.75rem;">
@@ -1470,7 +1470,7 @@
 
         <div class="modal-mode-tabs" id="tentativeStepTabs">
           <button type="button" class="modal-mode-tab active" data-tent-step="auto">
-            ⚡ Auto-Generar Todo (1 clic)
+            📊 3 Propuestas Comparativas
           </button>
           <button type="button" class="modal-mode-tab" data-tent-step="config">
             ✏️ Ajustar Horas por Profesor
@@ -1484,9 +1484,9 @@
         <div id="tentativeAutoPanel" class="form-stack" style="gap:0.7rem;">
           <div class="tent-auto-hero">
             <div class="tent-auto-hero-text">
-              <strong>Generación Automática Total (1º a 8º Básico)</strong>
+              <strong>3 Versiones Comparativas Verificadas (0 Topones · 1º a 8º Básico)</strong>
               <p>
-                Sin escribir horas a mano: el sistema lee la <strong>malla curricular (38 hrs/curso)</strong> y tu <strong>nómina docente</strong> (jefaturas, especialidades y contratos), reparte automáticamente las horas por profesor y genera <strong>3 propuestas completas</strong> con 0 topones para que elijas la mejor.
+                Compara <strong>3 propuestas institucionales</strong> sin modificar el horario oficial: <strong>Versión 1: Equilibrio B1–B4</strong>, <strong>Versión 2: Compactación Docente</strong> y <strong>Versión 3: Alternancia Cognitiva</strong>.
               </p>
             </div>
             <div class="tent-auto-options">
@@ -1505,7 +1505,10 @@
             </div>
             <div class="tent-auto-cta">
               <button type="button" class="btn btn-primary btn-sm" id="btnAutoGenerateFullSchool">
-                ⚡ Auto-Generar Horas y 3 Propuestas de Horario
+                ⚡ Regenerar las 3 Propuestas de Horario
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" id="btnLoadInstitutional3Proposals">
+                🎯 Cargar 3 Propuestas Oficiales (V1 · V2 · V3)
               </button>
             </div>
           </div>
@@ -1518,6 +1521,7 @@
               </button>
             </div>
             <div id="tentAutoProposalsGrid" class="tent-proposals-grid"></div>
+            <div id="tentAutoProposalsNotes" class="tent-proposals-notes hidden"></div>
           </div>
 
           <div id="tentAutoTeacherHoursWrap" class="hidden">
@@ -1608,6 +1612,7 @@
 
         <!-- PASO 2: PREVISUALIZACIÓN DEL HORARIO TENTATIVO -->
         <div id="tentativePreviewPanel" class="form-stack hidden" style="gap:0.7rem;">
+          <div id="tentPreviewProposalSwitcher" class="tent-preview-switcher hidden"></div>
           <div id="tentativePreviewKpis" class="tent-kpis-grid"></div>
           <div id="tentativeUnplacedNotice" class="tent-unplaced-notice hidden"></div>
 

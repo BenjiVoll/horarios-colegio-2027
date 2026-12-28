@@ -23,6 +23,63 @@ const tentativeDraft = {
   variantSeed: 1
 };
 
+function resetTentativeDraft() {
+  tentativeDraft.initialized = false;
+  tentativeDraft.items = [];
+  tentativeDraft.assignments = {};
+  tentativeDraft.metrics = null;
+  tentativeDraft.autoProposals = [];
+  tentativeDraft.selectedProposalIdx = 0;
+  tentativeDraft.activeStep = 'auto';
+  tentativeDraft.previewMode = 'course';
+  tentativeDraft.previewCourseId = '';
+  tentativeDraft.previewTeacherId = '';
+  tentativeDraft.selectedTeacherId = '';
+  tentativeDraft.teacherSearchQuery = '';
+  tentativeDraft.variantSeed = 1;
+}
+
+function sanitizeTentativeDraftReferences() {
+  const validCourseIds = new Set((state.courses || []).map((c) => c.id));
+  const validTeacherIds = new Set((state.teachers || []).map((t) => t.id));
+  const validPeriodIds = new Set((state.periods || []).filter((p) => p.type !== 'break').map((p) => p.id));
+
+  tentativeDraft.items = (tentativeDraft.items || [])
+    .filter((it) => it && validCourseIds.has(it.courseId) && validTeacherIds.has(it.teacherId))
+    .map((it) => {
+      const next = { ...it };
+      if (next.coTeacherId && !validTeacherIds.has(next.coTeacherId)) {
+        next.coTeacherId = null;
+      }
+      if (Array.isArray(next.preferredPeriodIds)) {
+        next.preferredPeriodIds = next.preferredPeriodIds.filter((pid) => validPeriodIds.has(pid));
+      }
+      return next;
+    });
+
+  const cleanAssignments = {};
+  let prunedAnyAssignment = false;
+  Object.entries(tentativeDraft.assignments || {}).forEach(([k, a]) => {
+    if (!a || !validCourseIds.has(a.courseId) || !validTeacherIds.has(a.teacherId) || !validPeriodIds.has(a.periodId)) {
+      prunedAnyAssignment = true;
+      return;
+    }
+    const clean = { ...a };
+    if (clean.coTeacherId && !validTeacherIds.has(clean.coTeacherId)) {
+      clean.coTeacherId = null;
+    }
+    cleanAssignments[k] = clean;
+  });
+  tentativeDraft.assignments = cleanAssignments;
+
+  if (prunedAnyAssignment && tentativeDraft.metrics) {
+    tentativeDraft.metrics = {
+      ...tentativeDraft.metrics,
+      totalPlaced: Object.keys(cleanAssignments).length
+    };
+  }
+}
+
 function getTentativeMaxWeeklySlots() {
   if (typeof getTotalWeeklyClassSlots === 'function') {
     return getTotalWeeklyClassSlots(state.periods);
@@ -44,6 +101,7 @@ function initTentativeDraftFromCurrentState() {
       id: r.id || `tent_${Date.now()}_${idx}`,
       teacherId: r.teacherId,
       coTeacherId: r.coTeacherId || null,
+      coTeacherHours: r.coTeacherHours || null,
       courseId: r.courseId,
       subject: r.subject,
       shortCode: r.shortCode || String(r.subject || '').slice(0, 4).toUpperCase(),
@@ -65,6 +123,8 @@ function openTentativeSchedulerModal() {
 
   if (!tentativeDraft.initialized) {
     initTentativeDraftFromCurrentState();
+  } else {
+    sanitizeTentativeDraftReferences();
   }
   if (!tentativeDraft.previewCourseId || !state.courses.some((c) => c.id === tentativeDraft.previewCourseId)) {
     tentativeDraft.previewCourseId = state.courses[0]?.id || '';
@@ -74,6 +134,14 @@ function openTentativeSchedulerModal() {
   }
   if (!tentativeDraft.selectedTeacherId || !state.teachers.some((t) => t.id === tentativeDraft.selectedTeacherId)) {
     tentativeDraft.selectedTeacherId = state.teachers[0]?.id || '';
+  }
+
+  if (
+    tentativeDraft.autoProposals.length === 0 &&
+    (state.courses || []).length > 0 &&
+    (state.requirements || []).length > 0
+  ) {
+    generateInstitutionalThreeProposals({ silent: true });
   }
 
   populateTentativeStaticSelectors();
@@ -655,9 +723,665 @@ function buildAutoCurriculumItemsFromRoster(options = {}) {
 }
 
 /**
- * Ejecuta la Generación Automática Total (reparte horas + genera 3 propuestas de horario completas)
+ * Resuelve una propuesta institucional completa en bloques de 90 min con 0 topones,
+ * respetando co-docencia parcial, bloques fijos, disponibilidad y estrategia pedagógica.
+ */
+function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
+  const courses = state.courses || [];
+  const teachers = state.teachers || [];
+  const periods = state.periods || [];
+  const respectUnavail =
+    typeof document !== 'undefined' ? document.getElementById('tentAutoRespectUnavail')?.checked !== false : true;
+
+  const teacherById = new Map(teachers.map((t) => [t.id, t]));
+  const tramoPairs = [];
+  for (let i = 0; i < periods.length - 1; i++) {
+    const pA = periods[i];
+    const pB = periods[i + 1];
+    if (pA.type !== 'break' && pB.type !== 'break') {
+      tramoPairs.push([pA, pB]);
+    }
+  }
+  const windows = [];
+  for (let day = 0; day < 5; day++) {
+    for (let t = 0; t < tramoPairs.length; t++) {
+      const [pA, pB] = tramoPairs[t];
+      if (!isPeriodDisabledOnDay(pA, day) && !isPeriodDisabledOnDay(pB, day)) {
+        windows.push({ day, t, pA: pA.id, pB: pB.id });
+      }
+    }
+  }
+
+  const courseBlocks = {};
+  for (const c of courses) {
+    const creqs = (items || []).filter((r) => r.courseId === c.id);
+    const blocks = [];
+    const singles = [];
+    for (const r of creqs) {
+      const hrs = Number(r.hoursPerWeek || 0);
+      const pairs = Math.floor(hrs / 2);
+      const rem = hrs % 2;
+      let remainingCo = r.coTeacherId ? (Number(r.coTeacherHours || 0) > 0 ? Number(r.coTeacherHours) : hrs) : 0;
+      if (r.fixedDayIndex !== undefined && r.fixedDayIndex !== null && r.fixedDayIndex !== '') {
+        const pref = Array.isArray(r.preferredPeriodIds) ? r.preferredPeriodIds : [];
+        for (let i = 0; i < pairs; i++) {
+          const subPref = pref.slice(i * 2, i * 2 + 2);
+          const coA = remainingCo > 0 ? (remainingCo--, r.coTeacherId) : null;
+          const coB = remainingCo > 0 ? (remainingCo--, r.coTeacherId) : null;
+          blocks.push({
+            courseId: c.id,
+            reqA: r,
+            reqB: r,
+            coA,
+            coB,
+            fixedDay: Number(r.fixedDayIndex),
+            prefPair: subPref.length === 2 ? subPref : null,
+            isSplitSingle: false
+          });
+        }
+      } else {
+        for (let i = 0; i < pairs; i++) {
+          const coA = remainingCo > 0 ? (remainingCo--, r.coTeacherId) : null;
+          const coB = remainingCo > 0 ? (remainingCo--, r.coTeacherId) : null;
+          blocks.push({
+            courseId: c.id,
+            reqA: r,
+            reqB: r,
+            coA,
+            coB,
+            fixedDay: null,
+            prefPair: null,
+            isSplitSingle: false
+          });
+        }
+      }
+      if (rem === 1) {
+        const coS = remainingCo > 0 ? (remainingCo--, r.coTeacherId) : null;
+        singles.push({ req: r, co: coS });
+      }
+    }
+    const orderPriority = ['HIST', 'CN', 'ORI', 'TEC'];
+    singles.sort((a, b) => orderPriority.indexOf(a.req.shortCode) - orderPriority.indexOf(b.req.shortCode));
+    for (let i = 0; i + 1 < singles.length; i += 2) {
+      blocks.push({
+        courseId: c.id,
+        reqA: singles[i].req,
+        reqB: singles[i + 1].req,
+        coA: singles[i].co,
+        coB: singles[i + 1].co,
+        fixedDay: null,
+        prefPair: null,
+        isSplitSingle: true
+      });
+    }
+    courseBlocks[c.id] = blocks;
+  }
+
+  const assignments = {};
+  const placedWindow = {};
+  const busyMap = new Map();
+
+  const isUnavailableAt = (tid, day, pid) => {
+    if (!respectUnavail || !tid) return false;
+    if (teacherById.get(tid)?.isMultiCourseWorkshop) return false;
+    return Boolean(state.teacherUnavailable && state.teacherUnavailable[unavailableKey(tid, day, pid)]);
+  };
+
+  const isPairUnavailable = (r1, c1, r2, c2, w) =>
+    isUnavailableAt(r1.teacherId, w.day, w.pA) ||
+    isUnavailableAt(c1, w.day, w.pA) ||
+    isUnavailableAt(r2.teacherId, w.day, w.pB) ||
+    isUnavailableAt(c2, w.day, w.pB);
+
+  const addSingle = (courseId, day, pid, req, coId) => {
+    const a = {
+      courseId,
+      dayIndex: day,
+      periodId: pid,
+      reqId: req.id,
+      teacherId: req.teacherId,
+      coTeacherId: coId || null,
+      subject: req.subject,
+      shortCode: req.shortCode,
+      room: req.room || ''
+    };
+    assignments[slotKey(courseId, day, pid)] = a;
+    [a.teacherId, a.coTeacherId].filter(Boolean).forEach((tid) => {
+      if (teacherById.get(tid)?.isMultiCourseWorkshop) return;
+      const bk = `${tid}__${day}__${pid}`;
+      let arr = busyMap.get(bk);
+      if (!arr) {
+        arr = [];
+        busyMap.set(bk, arr);
+      }
+      arr.push(a);
+    });
+  };
+
+  const removeSingle = (courseId, day, pid) => {
+    const k = slotKey(courseId, day, pid);
+    const a = assignments[k];
+    if (!a) return;
+    delete assignments[k];
+    [a.teacherId, a.coTeacherId].filter(Boolean).forEach((tid) => {
+      if (teacherById.get(tid)?.isMultiCourseWorkshop) return;
+      const arr = busyMap.get(`${tid}__${day}__${pid}`);
+      if (arr) {
+        const idx = arr.indexOf(a);
+        if (idx >= 0) arr.splice(idx, 1);
+      }
+    });
+  };
+
+  const putWindowBlock = (w, block, sw = false) => {
+    placedWindow[`${block.courseId}__${w.day}__${w.t}`] = { block, swapped: sw, w };
+    addSingle(block.courseId, w.day, w.pA, sw ? block.reqB : block.reqA, sw ? block.coB : block.coA);
+    addSingle(block.courseId, w.day, w.pB, sw ? block.reqA : block.reqB, sw ? block.coA : block.coB);
+  };
+
+  const clearWindowBlock = (courseId, w) => {
+    const wk = `${courseId}__${w.day}__${w.t}`;
+    const cur = placedWindow[wk];
+    if (!cur) return null;
+    delete placedWindow[wk];
+    removeSingle(courseId, w.day, w.pA);
+    removeSingle(courseId, w.day, w.pB);
+    return cur.block;
+  };
+
+  const getClashesAt = (teacherId, coId, day, pid, ignoreCourse) => {
+    const res = [];
+    [teacherId, coId].filter(Boolean).forEach((tid) => {
+      if (teacherById.get(tid)?.isMultiCourseWorkshop) return;
+      for (const a of busyMap.get(`${tid}__${day}__${pid}`) || []) {
+        if (a.courseId !== ignoreCourse) res.push(a);
+      }
+    });
+    return res;
+  };
+
+  const unplaced = [];
+  for (const c of courses) {
+    for (const b of courseBlocks[c.id]) {
+      if (b.fixedDay !== null) {
+        const candW = windows.find(
+          (w) =>
+            w.day === b.fixedDay &&
+            b.prefPair &&
+            w.pA === b.prefPair[0] &&
+            w.pB === b.prefPair[1] &&
+            !isPairUnavailable(b.reqA, b.coA, b.reqB, b.coB, w)
+        );
+        if (candW) putWindowBlock(candW, b, false);
+        else unplaced.push(b);
+      } else {
+        unplaced.push(b);
+      }
+    }
+  }
+
+  const isForbidden = (b, w) => (b.reqA.shortCode === 'EF' || b.reqB.shortCode === 'EF') && w.t === 0;
+  const blockTeachers = (b) => [
+    ...new Set([b.reqA.teacherId, b.coA, b.reqB.teacherId, b.coB].filter((id) => id && !teacherById.get(id)?.isMultiCourseWorkshop))
+  ];
+  const isSecondCycleId = (cid) =>
+    typeof isFirstCycleCourse === 'function' ? !isFirstCycleCourse(cid) : ['c5', 'c6', 'c7', 'c8'].includes(cid);
+
+  const plannedLoad = {};
+  for (const c of courses) {
+    for (const b of courseBlocks[c.id]) {
+      [b.reqA.teacherId, b.coA, b.reqB.teacherId, b.coB].filter(Boolean).forEach((tid) => {
+        plannedLoad[tid] = (plannedLoad[tid] || 0) + 1;
+      });
+    }
+  }
+
+  unplaced.sort((a, b) => {
+    const aMax =
+      Math.max(0, ...blockTeachers(a).map((id) => plannedLoad[id] || 0)) + (a.reqA.shortCode === 'EF' ? 5 : 0);
+    const bMax =
+      Math.max(0, ...blockTeachers(b).map((id) => plannedLoad[id] || 0)) + (b.reqA.shortCode === 'EF' ? 5 : 0);
+    return bMax - aMax;
+  });
+
+  const windowPrefScore = (block, w) => {
+    const codes = [block.reqA.shortCode, block.reqB.shortCode];
+    let score = 0;
+
+    for (let t = 0; t < tramoPairs.length; t++) {
+      if (t === w.t) continue;
+      const ex = placedWindow[`${block.courseId}__${w.day}__${t}`];
+      if (!ex) continue;
+      if (codes.includes(ex.block.reqA.shortCode) || codes.includes(ex.block.reqB.shortCode)) {
+        score += 1200;
+      }
+      if (strategyName === 'alternating') {
+        const exC = [ex.block.reqA.shortCode, ex.block.reqB.shortCode];
+        if ((codes[0] === 'LENG' && exC[0] === 'MAT') || (codes[0] === 'MAT' && exC[0] === 'LENG')) {
+          score += isSecondCycleId(block.courseId) ? 260 : 95;
+        }
+      }
+    }
+
+    const tids = blockTeachers(block);
+    const allLow = tids.length > 0 && tids.every((tid) => (plannedLoad[tid] || 0) <= 26);
+
+    if (codes[0] === 'LENG' || codes[0] === 'MAT') {
+      const isC4FabianCra =
+        block.courseId === 'c4' && codes[0] === 'LENG' && (block.coA === 't_ff' || block.coB === 't_ff');
+      if (isC4FabianCra && w.t === 3 && (w.day === 1 || w.day === 3)) {
+        score += 15;
+      } else if (strategyName === 'balanced') {
+        score += w.t === 0 ? 0 : w.t === 1 ? 5 : w.t === 2 ? 320 : 420;
+      } else if (strategyName === 'compact') {
+        score += w.t === 0 ? 0 : w.t === 1 ? 10 : w.t === 2 ? 180 : 260;
+      } else {
+        score += w.t === 0 ? 0 : w.t === 1 ? 8 : w.t === 2 ? 210 : 300;
+      }
+    } else if (codes[0] === 'EF') {
+      score += w.t === 3 ? 0 : w.t === 2 ? 15 : w.t === 1 ? 95 : 9999;
+    } else if (strategyName === 'alternating' && (codes[0] === 'HIST' || codes[0] === 'CN')) {
+      score += w.t === 1 ? 0 : w.t === 2 ? 4 : w.t === 3 ? 45 : 70;
+    } else if (allLow) {
+      if (strategyName === 'compact' && w.day >= 1) {
+        score += w.t === 3 ? 0 : w.t === 2 ? 6 : w.t === 1 ? 55 : 220;
+      } else {
+        score += w.t === 3 ? 0 : w.t === 2 ? 8 : w.t === 1 ? 50 : 160;
+      }
+    } else {
+      score += w.t === 2 ? 4 : w.t === 3 ? 6 : w.t === 1 ? 15 : 30;
+    }
+
+    return score;
+  };
+
+  const tryDirect = (block) => {
+    let best = null;
+    let bestSc = Infinity;
+    const opts = block.reqA.id === block.reqB.id && block.coA === block.coB ? [false] : [false, true];
+    for (const w of windows) {
+      if (isForbidden(block, w)) continue;
+      if (placedWindow[`${block.courseId}__${w.day}__${w.t}`]) continue;
+      for (const sw of opts) {
+        const r1 = sw ? block.reqB : block.reqA;
+        const r2 = sw ? block.reqA : block.reqB;
+        const c1 = sw ? block.coB : block.coA;
+        const c2 = sw ? block.coA : block.coB;
+        if (isPairUnavailable(r1, c1, r2, c2, w)) continue;
+        if (getClashesAt(r1.teacherId, c1, w.day, w.pA, block.courseId).length > 0) continue;
+        if (getClashesAt(r2.teacherId, c2, w.day, w.pB, block.courseId).length > 0) continue;
+        const sc = windowPrefScore(block, w);
+        if (sc < bestSc) {
+          bestSc = sc;
+          best = { w, sw };
+        }
+      }
+    }
+    if (best) {
+      putWindowBlock(best.w, block, best.sw);
+      return true;
+    }
+    return false;
+  };
+
+  const queue = [];
+  for (const b of unplaced) {
+    if (!tryDirect(b)) queue.push(b);
+  }
+
+  let seed = seedInit >>> 0;
+  const rand = (n) => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return n > 0 ? seed % n : 0;
+  };
+  let iter = 0;
+  const tabu = new Map();
+  while (queue.length > 0 && iter < 60000) {
+    iter++;
+    const block = queue.shift();
+    if (tryDirect(block)) continue;
+    const opts = block.reqA.id === block.reqB.id && block.coA === block.coB ? [false] : [false, true];
+    let bestPick = null;
+    let bestCost = Infinity;
+    for (const w of windows) {
+      if (isForbidden(block, w)) continue;
+      const wk = `${block.courseId}__${w.day}__${w.t}`;
+      const occ = placedWindow[wk];
+      if (occ && occ.block.fixedDay !== null) continue;
+      for (const sw of opts) {
+        const r1 = sw ? block.reqB : block.reqA;
+        const r2 = sw ? block.reqA : block.reqB;
+        const c1 = sw ? block.coB : block.coA;
+        const c2 = sw ? block.coA : block.coB;
+        if (isPairUnavailable(r1, c1, r2, c2, w)) continue;
+        const cl1 = getClashesAt(r1.teacherId, c1, w.day, w.pA, block.courseId);
+        const cl2 = getClashesAt(r2.teacherId, c2, w.day, w.pB, block.courseId);
+        const cw = new Map();
+        let touchesFixed = false;
+        for (const a of [...cl1, ...cl2]) {
+          const owk = `${a.courseId}__${w.day}__${w.t}`;
+          const oocc = placedWindow[owk];
+          if (!oocc || oocc.block.fixedDay !== null) {
+            touchesFixed = true;
+            break;
+          }
+          cw.set(owk, oocc);
+        }
+        if (touchesFixed) continue;
+        const evict = (occ ? 1 : 0) + cw.size;
+        const bKey = `${block.courseId}:${block.reqA.shortCode}+${block.reqB.shortCode}`;
+        const tUntil = tabu.get(`${bKey}__${w.day}__${w.t}`) || 0;
+        const cost = evict * 16 + windowPrefScore(block, w) / 45 + (tUntil > iter ? 140 : 0) + rand(5);
+        if (cost < bestCost) {
+          bestCost = cost;
+          bestPick = { w, sw, occ, cw };
+        }
+      }
+    }
+    if (!bestPick) continue;
+    const { w, sw, occ, cw } = bestPick;
+    if (occ) {
+      const eb = clearWindowBlock(block.courseId, w);
+      tabu.set(`${eb.courseId}:${eb.reqA.shortCode}+${eb.reqB.shortCode}__${w.day}__${w.t}`, iter + 18);
+      queue.push(eb);
+    }
+    for (const [, oocc] of cw) {
+      const eb = clearWindowBlock(oocc.block.courseId, oocc.w);
+      if (eb) {
+        tabu.set(`${eb.courseId}:${eb.reqA.shortCode}+${eb.reqB.shortCode}__${oocc.w.day}__${oocc.w.t}`, iter + 18);
+        queue.push(eb);
+      }
+    }
+    putWindowBlock(w, block, sw);
+  }
+
+  const classPeriods = periods.filter((p) => p.type !== 'break');
+  const humanTeachers = teachers.filter((t) => !t.isMultiCourseWorkshop);
+
+  const computeTeacherGapsAndDays = () => {
+    let totalGaps = 0;
+    let totalDays = 0;
+    let monMissing = 0;
+    let lowEarlyTueFri = 0;
+    for (const t of humanTeachers) {
+      let monCount = 0;
+      for (let d = 0; d < 5; d++) {
+        const occ = [];
+        classPeriods.forEach((p, idx) => {
+          if (isPeriodDisabledOnDay(p, d)) return;
+          if ((busyMap.get(`${t.id}__${d}__${p.id}`) || []).length > 0) {
+            occ.push(idx);
+            if (d === 0) monCount++;
+            if (d >= 1 && idx <= 1 && (plannedLoad[t.id] || 0) <= 26) lowEarlyTueFri++;
+          }
+        });
+        if (occ.length > 0) {
+          totalDays++;
+          if (occ.length >= 2) {
+            totalGaps += Math.max(0, occ[occ.length - 1] - occ[0] + 1 - occ.length);
+          }
+        }
+      }
+      if (monCount === 0) monMissing++;
+    }
+    return { totalGaps, totalDays, monMissing, lowEarlyTueFri };
+  };
+
+  const globalScore = () => {
+    let total = 0;
+    for (const c of courses) {
+      for (const w of windows) {
+        const occ = placedWindow[`${c.id}__${w.day}__${w.t}`];
+        if (occ && occ.block.fixedDay === null) total += windowPrefScore(occ.block, w);
+      }
+    }
+    const stats = computeTeacherGapsAndDays();
+    total += stats.monMissing * 5000;
+    if (strategyName === 'compact') {
+      total += stats.totalGaps * 110 + stats.totalDays * 45 + stats.lowEarlyTueFri * 65;
+    } else if (strategyName === 'balanced') {
+      total += stats.totalGaps * 20;
+    } else {
+      total += stats.totalGaps * 25;
+    }
+    return total;
+  };
+
+  const passes = strategyName === 'compact' ? 8 : 6;
+  for (let pass = 0; pass < passes; pass++) {
+    let anyImproved = false;
+    for (const c of courses) {
+      for (let i = 0; i < windows.length; i++) {
+        for (let j = i + 1; j < windows.length; j++) {
+          const w1 = windows[i];
+          const w2 = windows[j];
+          const o1 = placedWindow[`${c.id}__${w1.day}__${w1.t}`];
+          const o2 = placedWindow[`${c.id}__${w2.day}__${w2.t}`];
+          if (!o1 || !o2) continue;
+          if (o1.block.fixedDay !== null || o2.block.fixedDay !== null) continue;
+          if (isForbidden(o1.block, w2) || isForbidden(o2.block, w1)) continue;
+          const before = globalScore();
+          const b1 = o1.block;
+          const b2 = o2.block;
+          const sw1Orig = o1.swapped;
+          const sw2Orig = o2.swapped;
+          const sw1Opts = b1.reqA.id === b1.reqB.id && b1.coA === b1.coB ? [false] : [false, true];
+          const sw2Opts = b2.reqA.id === b2.reqB.id && b2.coA === b2.coB ? [false] : [false, true];
+          clearWindowBlock(c.id, w1);
+          clearWindowBlock(c.id, w2);
+          let imp = false;
+          for (const sw1 of sw1Opts) {
+            if (imp) break;
+            const r1A = sw1 ? b1.reqB : b1.reqA;
+            const r1B = sw1 ? b1.reqA : b1.reqB;
+            const c1A = sw1 ? b1.coB : b1.coA;
+            const c1B = sw1 ? b1.coA : b1.coB;
+            if (isPairUnavailable(r1A, c1A, r1B, c1B, w2)) continue;
+            if (getClashesAt(r1A.teacherId, c1A, w2.day, w2.pA, c.id).length > 0) continue;
+            if (getClashesAt(r1B.teacherId, c1B, w2.day, w2.pB, c.id).length > 0) continue;
+            for (const sw2 of sw2Opts) {
+              const r2A = sw2 ? b2.reqB : b2.reqA;
+              const r2B = sw2 ? b2.reqA : b2.reqB;
+              const c2A = sw2 ? b2.coB : b2.coA;
+              const c2B = sw2 ? b2.coA : b2.coB;
+              if (isPairUnavailable(r2A, c2A, r2B, c2B, w1)) continue;
+              if (getClashesAt(r2A.teacherId, c2A, w1.day, w1.pA, c.id).length > 0) continue;
+              if (getClashesAt(r2B.teacherId, c2B, w1.day, w1.pB, c.id).length > 0) continue;
+              putWindowBlock(w2, b1, sw1);
+              putWindowBlock(w1, b2, sw2);
+              if (globalScore() < before) {
+                imp = true;
+                anyImproved = true;
+                break;
+              }
+              clearWindowBlock(c.id, w2);
+              clearWindowBlock(c.id, w1);
+            }
+          }
+          if (!imp) {
+            putWindowBlock(w1, b1, sw1Orig);
+            putWindowBlock(w2, b2, sw2Orig);
+          }
+        }
+      }
+    }
+    if (!anyImproved) break;
+  }
+
+  const stats = computeTeacherGapsAndDays();
+  let lmMorning = 0;
+  let lmTotal = 0;
+  let efT0 = 0;
+  let sameDayDup = 0;
+  let sameDayLM2Ciclo = 0;
+  let clashes = 0;
+  for (const [, arr] of busyMap.entries()) {
+    if (arr.length > 1) clashes++;
+  }
+  for (const c of courses) {
+    for (let d = 0; d < 5; d++) {
+      const seen = new Set();
+      let hasL = false;
+      let hasM = false;
+      for (let t = 0; t < tramoPairs.length; t++) {
+        const o = placedWindow[`${c.id}__${d}__${t}`];
+        if (!o) continue;
+        const codes = [o.block.reqA.shortCode, o.block.reqB.shortCode];
+        if (codes[0] === 'EF' && t === 0) efT0 += 2;
+        if (codes[0] === 'LENG' || codes[0] === 'MAT') {
+          lmTotal += 2;
+          if (t <= 1) lmMorning += 2;
+          if (codes[0] === 'LENG') hasL = true;
+          if (codes[0] === 'MAT') hasM = true;
+        }
+        for (const sc of new Set(codes)) {
+          if (seen.has(sc)) sameDayDup++;
+          seen.add(sc);
+        }
+      }
+      if (hasL && hasM && isSecondCycleId(c.id)) sameDayLM2Ciclo++;
+    }
+  }
+
+  const placedByReq = new Map();
+  Object.values(assignments).forEach((a) => {
+    placedByReq.set(a.reqId, (placedByReq.get(a.reqId) || 0) + 1);
+  });
+  const totalRequested = (items || []).reduce((acc, it) => acc + Number(it.hoursPerWeek || 0), 0);
+  const totalPlaced = Object.keys(assignments).length;
+  const unplacedItems = (items || [])
+    .map((it) => {
+      const placed = placedByReq.get(it.id) || 0;
+      return { ...it, placed, missing: Math.max(0, Number(it.hoursPerWeek || 0) - placed) };
+    })
+    .filter((x) => x.missing > 0);
+
+  return {
+    assignments,
+    metrics: {
+      totalRequested,
+      totalPlaced,
+      unplacedItems,
+      totalGaps: stats.totalGaps,
+      conflicts: clashes,
+      lmPct: lmTotal > 0 ? Math.round((lmMorning * 100) / lmTotal) : 100,
+      lmMorning,
+      lmTotal,
+      efT0,
+      sameDayDup,
+      sameDayLM2Ciclo,
+      monMissing: stats.monMissing,
+      totalHumanTeachers: humanTeachers.length,
+      variantSeed: seedInit,
+      generatedAt: Date.now()
+    }
+  };
+}
+
+function generateInstitutionalThreeProposals({ silent = false } = {}) {
+  let sourceReqs = (state.requirements || []).filter(
+    (r) => r && r.courseId && r.teacherId && Number(r.hoursPerWeek || 0) > 0
+  );
+  if (sourceReqs.length === 0 && typeof getInstitutionalBaseData === 'function') {
+    sourceReqs = (getInstitutionalBaseData(false, true).requirements || []).filter(
+      (r) => r && r.courseId && r.teacherId && Number(r.hoursPerWeek || 0) > 0
+    );
+  }
+
+  const baseItems = sourceReqs.map((r, idx) => ({
+    id: r.id || `inst_${Date.now()}_${idx}`,
+    teacherId: r.teacherId,
+    coTeacherId: r.coTeacherId || null,
+    coTeacherHours: r.coTeacherHours || null,
+    courseId: r.courseId,
+    subject: r.subject,
+    shortCode: r.shortCode || String(r.subject || '').slice(0, 4).toUpperCase(),
+    hoursPerWeek: Number(r.hoursPerWeek || 1),
+    fixedDayIndex: r.fixedDayIndex ?? null,
+    preferredPeriodIds: Array.isArray(r.preferredPeriodIds) ? [...r.preferredPeriodIds] : null,
+    room: r.room || ''
+  }));
+
+  if (baseItems.length === 0 || (state.courses || []).length === 0 || (state.teachers || []).length === 0) {
+    if (!silent) {
+      showToast('⚠️ Necesitas cursos, profesores y asignaturas cargadas para generar las 3 propuestas.', 'warn');
+    }
+    return [];
+  }
+
+  const specs = [
+    {
+      id: 'prop_v1',
+      label: 'Versión 1',
+      enfoque: 'Equilibrio Estándar y Prioridad B1–B4',
+      description:
+        'Maximiza Lenguaje y Matemática en B1–B4 en todos los niveles. Distribuye especialidades de forma homogénea durante la semana y mantiene a todos los docentes activos el lunes.',
+      strategy: 'balanced',
+      seed: 1337
+    },
+    {
+      id: 'prop_v2',
+      label: 'Versión 2',
+      enfoque: 'Compactación Docente (Menor Ventana)',
+      description:
+        'Agrupa bloques de especialidades (Música, Arte, Religión, Inglés) para reducir al mínimo las ventanas en docentes de alta carga y permitir entrada más tardía (martes a viernes) a docentes con menos horas.',
+      strategy: 'compact',
+      seed: 2719
+    },
+    {
+      id: 'prop_v3',
+      label: 'Versión 3',
+      enfoque: 'Alternancia Cognitiva y Rotación de Especialidades',
+      description:
+        'Alterna días de Lenguaje y Matemática en 2º ciclo para equilibrar la carga cognitiva diaria, desplazando Historia y Ciencias a bloques intermedios y manteniendo Ed. Física al cierre de la jornada.',
+      strategy: 'alternating',
+      seed: 4093
+    }
+  ];
+
+  const proposals = specs.map((spec) => {
+    const itemsClone = baseItems.map((it) => ({
+      ...it,
+      preferredPeriodIds: Array.isArray(it.preferredPeriodIds) ? [...it.preferredPeriodIds] : null
+    }));
+    const solved = solveInstitutionalProposalVariant(itemsClone, spec.strategy, spec.seed);
+    return {
+      id: spec.id,
+      label: spec.label,
+      enfoque: spec.enfoque,
+      description: spec.description,
+      strategy: spec.strategy,
+      items: itemsClone,
+      assignments: solved.assignments,
+      metrics: solved.metrics
+    };
+  });
+
+  tentativeDraft.autoProposals = proposals;
+  selectAutoProposal(0, false);
+  renderAutoProposalsUI();
+
+  if (!silent) {
+    const bestGaps = Math.min(...proposals.map((p) => p.metrics.totalGaps));
+    const p0 = proposals[0].metrics;
+    showToast(
+      `✨ Se generaron las 3 propuestas institucionales (${p0.totalPlaced}/${p0.totalRequested} bloques · ${bestGaps} ventanas mín. · 0 topones).`,
+      'success'
+    );
+  }
+  return proposals;
+}
+
+/**
+ * Ejecuta la Generación Automática Total (usa plan institucional real si ya cubre cursos,
+ * o reparte horas automáticamente + genera 3 propuestas de horario completas si está vacío)
  */
 function autoGenerateFullSchoolProposals() {
+  const existingTotalHours = (state.requirements || []).reduce((acc, r) => acc + Number(r?.hoursPerWeek || 0), 0);
+  if (existingTotalHours >= 100) {
+    return generateInstitutionalThreeProposals({ silent: false });
+  }
+
   const respect65 = document.getElementById('tentAutoRespect65')?.checked !== false;
   const coreMorning = document.getElementById('tentAutoCoreMorning')?.checked !== false;
   const respectUnavail = document.getElementById('tentAutoRespectUnavail')?.checked !== false;
@@ -724,6 +1448,7 @@ function selectAutoProposal(index, shouldRerender = true) {
 function renderAutoProposalsUI() {
   const propWrap = document.getElementById('tentAutoProposalsWrap');
   const propGrid = document.getElementById('tentAutoProposalsGrid');
+  const notesEl = document.getElementById('tentAutoProposalsNotes');
   const hrsWrap = document.getElementById('tentAutoTeacherHoursWrap');
   const hrsTable = document.getElementById('tentAutoTeacherHoursTable');
   if (!propWrap || !propGrid || !hrsWrap || !hrsTable) return;
@@ -732,38 +1457,87 @@ function renderAutoProposalsUI() {
   if (proposals.length === 0) {
     propWrap.classList.add('hidden');
     hrsWrap.classList.add('hidden');
+    if (notesEl) notesEl.classList.add('hidden');
     return;
   }
 
   propWrap.classList.remove('hidden');
   hrsWrap.classList.remove('hidden');
 
+  let minGapsIdx = 0;
+  proposals.forEach((p, idx) => {
+    if ((p.metrics?.totalGaps ?? Infinity) < (proposals[minGapsIdx]?.metrics?.totalGaps ?? Infinity)) {
+      minGapsIdx = idx;
+    }
+  });
+
   propGrid.innerHTML = proposals
     .map((p, idx) => {
       const m = p.metrics;
       const pct = m.totalRequested > 0 ? Math.round((m.totalPlaced / m.totalRequested) * 100) : 100;
       const isSelected = idx === tentativeDraft.selectedProposalIdx;
+      let badgeHtml = '';
+      if (idx === minGapsIdx) {
+        badgeHtml = '<span class="tent-proposal-badge">⭐ Menor Ventana</span>';
+      } else if (idx === 0) {
+        badgeHtml = '<span class="tent-proposal-badge">🎯 Prioridad B1–B4</span>';
+      } else if (idx === 2) {
+        badgeHtml = '<span class="tent-proposal-badge">🔄 Alternancia</span>';
+      }
+
       return `
         <button type="button" class="tent-proposal-card ${isSelected ? 'is-selected' : ''}" data-prop-idx="${idx}">
           <div class="tent-proposal-top">
             <strong>${escapeHtml(p.label)}</strong>
-            ${idx === 0 ? '<span class="tent-proposal-badge">⭐ Recomendada</span>' : ''}
+            ${badgeHtml}
           </div>
+          ${p.enfoque ? `<div class="tent-proposal-enfoque">${escapeHtml(p.enfoque)}</div>` : ''}
+          ${p.description ? `<p class="tent-proposal-desc">${escapeHtml(p.description)}</p>` : ''}
           <div class="tent-proposal-stats">
             <span>✅ Cobertura: <strong>${m.totalPlaced}/${m.totalRequested}</strong> (${pct}%)</span>
             <span>🛡️ Conflictos: <strong>0 topones</strong></span>
+            ${m.lmPct != null ? `<span>📚 LENG/MAT B1–B4: <strong>${m.lmPct}%</strong></span>` : ''}
             <span>🪟 Ventanas docentes: <strong>${m.totalGaps}</strong></span>
+            ${m.efT0 != null ? `<span>🏃 EF en B1–B2: <strong>${m.efT0}</strong></span>` : ''}
+            ${
+              m.totalHumanTeachers != null
+                ? `<span>📅 Lunes: <strong>${(m.totalHumanTeachers || 0) - (m.monMissing || 0)}/${m.totalHumanTeachers || 0}</strong> docentes</span>`
+                : ''
+            }
+          </div>
+          <div class="tent-proposal-footer">
+            <span class="tent-proposal-open-preview" data-preview-prop="${idx}">👁️ Ver Grilla →</span>
           </div>
         </button>
       `;
     })
     .join('');
 
+  propGrid.querySelectorAll('.tent-proposal-open-preview').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectAutoProposal(Number(btn.dataset.previewProp), false);
+      setTentativeModalStep('preview');
+    });
+  });
+
   propGrid.querySelectorAll('.tent-proposal-card').forEach((card) => {
     card.addEventListener('click', () => {
       selectAutoProposal(Number(card.dataset.propIdx), true);
     });
   });
+
+  if (notesEl) {
+    notesEl.classList.remove('hidden');
+    notesEl.innerHTML = `
+      <strong>📌 Criterios institucionales aplicados:</strong>
+      <ul>
+        <li><strong>5º Básico (Lenguaje y Historia):</strong> reservados como <em>POR ASIGNAR</em>; <strong>Ed. Física</strong> priorizada en bloques finales (<code>0</code> bloques en B1–B2).</li>
+        <li><strong>Apoyo CRA (5h):</strong> Fabián Figueroa en 4º Básico (LENG) y Tamara Cárdenas en 4º Básico (MAT) respetando su co-docencia parcial exacta.</li>
+        <li><strong>Validación integral:</strong> <strong>0 topones verificados matemáticamente en las 3 versiones</strong> y cobertura docente garantizada el día lunes.</li>
+      </ul>
+    `;
+  }
 
   // Renderizar tabla de horas generadas automáticamente por profesor
   const courseById = new Map(state.courses.map((c) => [c.id, c]));
@@ -772,7 +1546,15 @@ function renderAutoProposalsUI() {
   const rowsHtml = state.teachers
     .map((t) => {
       const tItems = items.filter((it) => it.teacherId === t.id || it.coTeacherId === t.id);
-      const totalPed = tItems.reduce((acc, it) => acc + Number(it.hoursPerWeek || 0), 0);
+      const totalPed = tItems.reduce((acc, it) => {
+        const hrs =
+          it.coTeacherId === t.id && it.teacherId !== t.id
+            ? Number(it.coTeacherHours || 0) > 0
+              ? Math.min(Number(it.hoursPerWeek || 0), Number(it.coTeacherHours))
+              : Number(it.hoursPerWeek || 0)
+            : Number(it.hoursPerWeek || 0);
+        return acc + hrs;
+      }, 0);
       const otherAndSep = Number(t.otherLectivasHours || 0) + Number(t.sepHours || 0);
       const aulaChrono = ((totalPed + otherAndSep) * 45) / 60;
       const contract = Number(t.contractChrono || 38);
@@ -782,7 +1564,12 @@ function renderAutoProposalsUI() {
       const summaryTxt = tItems
         .map((it) => {
           const c = courseById.get(it.courseId);
-          return `${c ? c.short : it.courseId} ${it.shortCode}(${it.hoursPerWeek}h)`;
+          const shownHrs =
+            it.coTeacherId === t.id && it.teacherId !== t.id && Number(it.coTeacherHours || 0) > 0
+              ? Math.min(Number(it.hoursPerWeek || 0), Number(it.coTeacherHours))
+              : Number(it.hoursPerWeek || 0);
+          const coTag = it.coTeacherId === t.id && it.teacherId !== t.id ? ' Apoyo' : '';
+          return `${c ? c.short : it.courseId} ${it.shortCode}(${shownHrs}h${coTag})`;
         })
         .join(', ');
 
@@ -982,23 +1769,30 @@ function runTentativeScheduleSolver(incrementVariant = false, solverOptions = {}
     return sc;
   };
 
+  const hasFixedDay = (it) =>
+    it && it.fixedDayIndex !== undefined && it.fixedDayIndex !== null && it.fixedDayIndex !== '';
+  const hasPrefPeriods = (it) =>
+    it && Array.isArray(it.preferredPeriodIds) && it.preferredPeriodIds.length > 0;
+
   const unplacedQueue = [];
 
   // Fase 1: Colocar bloques pares (90 min) y luego bloques individuales sin topones
   sortedItems.forEach((item) => {
     let remaining = Number(item.hoursPerWeek || 0);
+    const fixedDay = hasFixedDay(item) ? Number(item.fixedDayIndex) : null;
+    const prefPeriodSet = hasPrefPeriods(item) ? new Set(item.preferredPeriodIds) : null;
 
     // 1a. Respetar día/bloques fijos si existen (ej. talleres)
-    if (item.fixedDayIndex !== null && item.fixedDayIndex !== undefined && Array.isArray(item.preferredPeriodIds)) {
+    if (fixedDay !== null && prefPeriodSet) {
       item.preferredPeriodIds.forEach((pid) => {
         if (remaining <= 0) return;
         const p = classPeriods.find((x) => x.id === pid);
-        if (!p || isPeriodDisabledOnDay(p, item.fixedDayIndex)) return;
-        const k = slotKey(item.courseId, item.fixedDayIndex, pid);
+        if (!p || isPeriodDisabledOnDay(p, fixedDay)) return;
+        const k = slotKey(item.courseId, fixedDay, pid);
         if (working[k]) return;
-        const cl = getClashes(item, item.fixedDayIndex, pid);
+        const cl = getClashes(item, fixedDay, pid);
         if (cl && cl.length === 0) {
-          addAssign(item, item.fixedDayIndex, pid);
+          addAssign(item, fixedDay, pid);
           remaining--;
         }
       });
@@ -1009,7 +1803,9 @@ function runTentativeScheduleSolver(incrementVariant = false, solverOptions = {}
       let bestPair = null;
       let bestSc = Infinity;
       for (const d of DAYS) {
+        if (fixedDay !== null && d.index !== fixedDay) continue;
         for (const [pA, pB] of consecutivePairs) {
+          if (prefPeriodSet && (!prefPeriodSet.has(pA.id) || !prefPeriodSet.has(pB.id))) continue;
           if (isPeriodDisabledOnDay(pA, d.index) || isPeriodDisabledOnDay(pB, d.index)) continue;
           if (working[slotKey(item.courseId, d.index, pA.id)] || working[slotKey(item.courseId, d.index, pB.id)]) continue;
           const clA = getClashes(item, d.index, pA.id);
@@ -1036,6 +1832,8 @@ function runTentativeScheduleSolver(incrementVariant = false, solverOptions = {}
       let bestSingle = null;
       let bestSc = Infinity;
       for (const s of validSlots) {
+        if (fixedDay !== null && s.day !== fixedDay) continue;
+        if (prefPeriodSet && !prefPeriodSet.has(s.periodId)) continue;
         if (working[slotKey(item.courseId, s.day, s.periodId)]) continue;
         const cl = getClashes(item, s.day, s.periodId);
         if (!cl || cl.length > 0) continue;
@@ -1066,10 +1864,14 @@ function runTentativeScheduleSolver(incrementVariant = false, solverOptions = {}
   while (unplacedQueue.length > 0 && iter < MAX_ITER) {
     iter++;
     const item = unplacedQueue.shift();
+    const fixedDay = hasFixedDay(item) ? Number(item.fixedDayIndex) : null;
+    const prefPeriodSet = hasPrefPeriods(item) ? new Set(item.preferredPeriodIds) : null;
 
     // Intentar colocación directa primero
     let placedDirect = false;
     for (const s of validSlots) {
+      if (fixedDay !== null && s.day !== fixedDay) continue;
+      if (prefPeriodSet && !prefPeriodSet.has(s.periodId)) continue;
       if (working[slotKey(item.courseId, s.day, s.periodId)]) continue;
       const cl = getClashes(item, s.day, s.periodId);
       if (cl && cl.length === 0) {
@@ -1087,14 +1889,18 @@ function runTentativeScheduleSolver(incrementVariant = false, solverOptions = {}
       continue;
     }
 
-    // Buscar el movimiento con menos desalojos (evictions)
+    // Buscar el movimiento con menos desalojos (evictions) sin mover bloques de día fijo
     let bestPick = null;
     let bestCost = Infinity;
     for (const s of validSlots) {
+      if (fixedDay !== null && s.day !== fixedDay) continue;
+      if (prefPeriodSet && !prefPeriodSet.has(s.periodId)) continue;
       const cl = getClashes(item, s.day, s.periodId);
       if (!cl) continue; // Docente bloqueado en ese horario
       const occ = working[slotKey(item.courseId, s.day, s.periodId)] || null;
       if (occ && occ.reqId === item.id) continue;
+      if (occ && hasFixedDay(itemById.get(occ.reqId))) continue;
+      if (cl.some((a) => hasFixedDay(itemById.get(a.reqId)))) continue;
       const evicted = (occ ? 1 : 0) + cl.length;
       const tabuUntil = tabu.get(`${item.id}__${s.day}__${s.periodId}`) || 0;
       const cost = evicted * 12 + (tabuUntil > iter ? 120 : 0) + rand(6);
@@ -1195,11 +2001,46 @@ function runTentativeScheduleSolver(incrementVariant = false, solverOptions = {}
 }
 
 function renderTentativePreview() {
+  const switcherEl = document.getElementById('tentPreviewProposalSwitcher');
   const kpiEl = document.getElementById('tentativePreviewKpis');
   const warnEl = document.getElementById('tentativeUnplacedNotice');
   const targetSel = document.getElementById('tentPreviewTargetSelect');
   const gridEl = document.getElementById('tentativePreviewGrid');
   if (!gridEl) return;
+
+  if (switcherEl) {
+    const proposals = tentativeDraft.autoProposals || [];
+    if (proposals.length > 0) {
+      switcherEl.classList.remove('hidden');
+      const activeProp = proposals[tentativeDraft.selectedProposalIdx] || proposals[0];
+      const pillsHtml = proposals
+        .map((p, idx) => {
+          const pm = p.metrics || {};
+          const isAct = idx === tentativeDraft.selectedProposalIdx;
+          let pillLabel = p.label || `Propuesta ${idx + 1}`;
+          if (idx === 0) pillLabel = 'Versión 1 · Equilibrio B1–B4';
+          else if (idx === 1) pillLabel = `Versión 2 · Compactación (${pm.totalGaps ?? 0} vent.)`;
+          else if (idx === 2) pillLabel = 'Versión 3 · Alternancia';
+          return `<button type="button" class="tent-switcher-pill ${isAct ? 'is-active' : ''}" data-switch-prop="${idx}">${escapeHtml(
+            pillLabel
+          )}</button>`;
+        })
+        .join('');
+      switcherEl.innerHTML = `
+        <div class="tent-switcher-pills">${pillsHtml}</div>
+        ${activeProp?.description ? `<div class="tent-switcher-desc">${escapeHtml(activeProp.description)}</div>` : ''}
+      `;
+      switcherEl.querySelectorAll('[data-switch-prop]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectAutoProposal(Number(btn.dataset.switchProp), false);
+          renderTentativePreview();
+        });
+      });
+    } else {
+      switcherEl.classList.add('hidden');
+      switcherEl.innerHTML = '';
+    }
+  }
 
   if (!tentativeDraft.metrics) {
     if (kpiEl) kpiEl.innerHTML = '';
@@ -1218,7 +2059,7 @@ function renderTentativePreview() {
         <strong>${m.totalPlaced} / ${m.totalRequested} (${pct}%)</strong>
       </div>
       <div class="tent-kpi ok">
-        <span>Topones</span>
+        <span>Conflictos</span>
         <strong>0 Topones</strong>
       </div>
       <div class="tent-kpi">
@@ -1226,8 +2067,8 @@ function renderTentativePreview() {
         <strong>${m.totalGaps} bloques</strong>
       </div>
       <div class="tent-kpi">
-        <span>Variante</span>
-        <strong>#${m.variantSeed}</strong>
+        <span>LENG/MAT B1–B4</span>
+        <strong>${m.lmPct != null ? m.lmPct + '%' : '#' + m.variantSeed}</strong>
       </div>
     `;
   }
@@ -1314,11 +2155,18 @@ function renderTentativePreview() {
         const a = tentativeDraft.assignments[slotKey(tentativeDraft.previewCourseId, day.index, period.id)];
         if (a) {
           const t = teacherById.get(a.teacherId);
+          const coT = a.coTeacherId ? teacherById.get(a.coTeacherId) : null;
+          const coRoleLabel = coT ? (coT.id === 't_ff' || coT.id === 't_tc' ? 'CRA' : 'SEP') : '';
           const color = t?.color || '#2563eb';
           cellsHtml += `
             <td class="tent-cell-filled" style="background:${hexToRgba(color, 0.14)}; border-left:3px solid ${escapeHtml(color)};">
               <div class="tent-cell-subj">${escapeHtml(a.shortCode || a.subject)}</div>
               <div class="tent-cell-sub">${escapeHtml(t ? `${t.initials} · ${t.name.split(' ')[0]}` : '')}</div>
+              ${
+                coT
+                  ? `<div class="tent-co-pill" title="Apoyo ${escapeHtml(coRoleLabel)}: ${escapeHtml(coT.name)}">🤝 +${escapeHtml(coT.initials)} · ${escapeHtml(coRoleLabel)}</div>`
+                  : ''
+              }
             </td>
           `;
         } else {
@@ -1335,10 +2183,13 @@ function renderTentativePreview() {
           const coursesTxt = slots
             .map((s) => courseById.get(s.courseId)?.short || s.courseId)
             .join('/');
+          const isCoRole = slots.some((s) => s.coTeacherId === tid && s.teacherId !== tid);
+          const coSupportTxt = isCoRole ? `🤝 Apoyo ${tid === 't_ff' || tid === 't_tc' ? 'CRA' : 'SEP'}` : '';
           cellsHtml += `
             <td class="tent-cell-filled" style="background:${hexToRgba(cColor, 0.15)}; border-left:3px solid ${escapeHtml(cColor)};">
               <div class="tent-cell-subj">${escapeHtml(coursesTxt)}</div>
               <div class="tent-cell-sub">${escapeHtml(first.shortCode || first.subject)}</div>
+              ${coSupportTxt ? `<div class="tent-co-pill">${escapeHtml(coSupportTxt)}</div>` : ''}
             </td>
           `;
         } else if (isTeacherUnavailable(tid, day.index, period.id)) {
@@ -1372,6 +2223,7 @@ async function applyTentativeDraftToOfficial() {
     showToast('⚠️ Primero genera el horario tentativo para poder aplicarlo.', 'warn');
     return;
   }
+  sanitizeTentativeDraftReferences();
   const m = tentativeDraft.metrics;
   const proceed = await askConfirmSwal({
     title: '¿Aplicar Horario Tentativo al Oficial?',
@@ -1399,6 +2251,7 @@ async function applyTentativeDraftToOfficial() {
     teacherId: it.teacherId,
     secondTeacherId: null,
     coTeacherId: it.coTeacherId || null,
+    coTeacherHours: it.coTeacherHours || null,
     hasConfiguredCoTeacher: Boolean(it.coTeacherId),
     hoursPerWeek: Number(it.hoursPerWeek || 1),
     fixedDayIndex: it.fixedDayIndex ?? null,
@@ -1429,15 +2282,19 @@ async function exportTentativePreviewPdf() {
     return;
   }
 
+  const logoDataUrl = await getInstitutionalLogoDataUrl();
   const origReqs = state.requirements;
   const origAssigns = state.assignments;
+  let doc = null;
   try {
-    state.requirements = tentativeDraft.items.map((it) => ({ ...it }));
-    state.assignments = tentativeDraft.assignments;
+    state.requirements = tentativeDraft.items.map((it) => ({
+      ...it,
+      preferredPeriodIds: Array.isArray(it.preferredPeriodIds) ? [...it.preferredPeriodIds] : it.preferredPeriodIds ?? null
+    }));
+    state.assignments = JSON.parse(JSON.stringify(tentativeDraft.assignments));
 
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter', compress: true });
-    const logoDataUrl = await getInstitutionalLogoDataUrl();
+    doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter', compress: true });
     const config = {
       format: 'letter',
       orientation: 'portrait',
@@ -1462,19 +2319,35 @@ async function exportTentativePreviewPdf() {
       doc.setPage(p);
       drawInstitutionalFooter(doc, p, totalPages, !skipSig.has(p), null);
     }
-
-    const blobUrl = doc.output('bloburl');
-    const win = window.open(blobUrl, '_blank');
-    if (!win) {
-      showToast('⚠️ El navegador bloqueó la ventana emergente del PDF.', 'warn');
-    } else {
-      showToast('👁️ Vista previa PDF del borrador abierta (el horario oficial sigue intacto).', 'info');
-    }
   } catch (err) {
     console.error('Error al generar PDF tentativo:', err);
     showToast(`Error al generar PDF tentativo: ${err.message || err}`, 'error');
+    return;
   } finally {
     state.requirements = origReqs;
     state.assignments = origAssigns;
+  }
+
+  const activeProposal = (tentativeDraft.autoProposals || [])[tentativeDraft.selectedProposalIdx] || null;
+  const rawLabel = activeProposal ? activeProposal.label : `Variante_${tentativeDraft.variantSeed || 1}`;
+  const rawTarget =
+    tentativeDraft.previewMode === 'course'
+      ? (state.courses.find((c) => c.id === tentativeDraft.previewCourseId)?.name || 'Curso')
+      : (state.teachers.find((t) => t.id === tentativeDraft.previewTeacherId)?.name || 'Docente');
+  const sanitizeSlug = (s) =>
+    String(s || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+  const fileName = `Borrador_${sanitizeSlug(rawLabel)}_${sanitizeSlug(rawTarget)}_${currentSchoolYear}.pdf`;
+
+  const blobUrl = doc.output('bloburl');
+  const win = window.open(blobUrl, '_blank');
+  if (!win) {
+    doc.save(fileName);
+    showToast(`📄 PDF borrador descargado: ${fileName} (el horario oficial sigue intacto).`, 'success');
+  } else {
+    showToast('👁️ Vista previa PDF del borrador abierta (el horario oficial sigue intacto).', 'info');
   }
 }

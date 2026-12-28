@@ -138,10 +138,22 @@ function validateTeacherPayload(raw, teachersList, editingId = '') {
   );
   if (!maxH.ok) return { ok: false, fieldId: 'teacherMaxHoursInput', error: maxH.error };
 
-  const otherH = parseBoundedInt(raw.otherLectivasHours === '' ? 0 : raw.otherLectivasHours, 0, 44, 'Otras clases (Kínder / CRA)');
+  const otherH = parseBoundedInt(
+    raw.otherLectivasHours === '' || raw.otherLectivasHours === undefined || raw.otherLectivasHours === null
+      ? 0
+      : raw.otherLectivasHours,
+    0,
+    44,
+    'Otras clases (Kínder / CRA)'
+  );
   if (!otherH.ok) return { ok: false, fieldId: 'teacherOtherLectivasInput', error: otherH.error };
 
-  const sepH = parseBoundedInt(raw.sepHours === '' ? 0 : raw.sepHours, 0, 30, 'Horas SEP');
+  const sepH = parseBoundedInt(
+    raw.sepHours === '' || raw.sepHours === undefined || raw.sepHours === null ? 0 : raw.sepHours,
+    0,
+    30,
+    'Horas SEP'
+  );
   if (!sepH.ok) return { ok: false, fieldId: 'teacherSepHoursInput', error: sepH.error };
 
   const contractH = parseBoundedInt(
@@ -235,6 +247,19 @@ function validateRequirementPayload(raw, stateRef, courseId, editingId = '') {
 
   const hrs = parseBoundedInt(raw.hoursPerWeek, 1, 20, 'Hrs Semanales');
   if (!hrs.ok) return { ok: false, fieldId: 'reqHoursInput', error: hrs.error };
+
+  if (editingId) {
+    const assignedCount = Object.values((stateRef && stateRef.assignments) || {}).filter(
+      (a) => a && a.reqId === editingId
+    ).length;
+    if (hrs.value < assignedCount) {
+      return {
+        ok: false,
+        fieldId: 'reqHoursInput',
+        error: `No puedes fijar ${hrs.value} hrs semanales porque esta asignatura ya tiene ${assignedCount} bloque(s) asignados en el horario. Libera bloques primero.`
+      };
+    }
+  }
 
   if (room.length > 50) {
     return { ok: false, fieldId: 'reqRoomInput', error: 'El nombre de la sala / espacio no puede superar 50 caracteres.' };

@@ -353,6 +353,102 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+/**
+ * Genera una sigla corta limpia, sin espacios finales y resistente a colisiones para un curso.
+ */
+function computeCourseShortLabel(courseName, coursesList = [], editingId = '', existingShort = '') {
+  const cleanName = String(courseName || '').trim().replace(/\s+/g, ' ');
+  if (!cleanName) return '';
+
+  const buildCandidate = (nameStr) => {
+    const trimmed = String(nameStr || '').trim().replace(/\s+/g, ' ');
+    if (!trimmed) return '';
+    const norm = normalizeTextForMatch(trimmed).replace(/\s+/g, ' ');
+
+    const pkMatch = norm.match(/^(?:pre[\s-]*kinder|pk)(?:\s+([a-z0-9]{1,2}))?$/i);
+    if (pkMatch) {
+      const sec = pkMatch[1] ? pkMatch[1].toUpperCase() : '';
+      return `PK${sec}`.slice(0, 6);
+    }
+
+    const kinderMatch = norm.match(/^(?:kinder|kin)(?:\s+(?:nivel\s+)?([a-z0-9]{1,2}))?$/i);
+    if (kinderMatch) {
+      const sec = kinderMatch[1] ? kinderMatch[1].toUpperCase() : '';
+      return `Kín${sec}`.slice(0, 6);
+    }
+
+    const ordMatch = norm.match(/^(\d{1,2})\s*(?:º|°|o|er|ro|do|to|mo)?(?:\s+(.*))?$/i);
+    if (ordMatch) {
+      const num = ordMatch[1];
+      const rest = (ordMatch[2] || '').trim();
+      const isMedio = /\b(medi[oa])\b/i.test(rest);
+      const remainder = rest
+        .replace(/\b(ano|basic[oa]|ensenanza|medi[oa]|curso|seccion|letra)\b/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      let section = '';
+      if (remainder) {
+        const compactRem = remainder.replace(/\s+/g, '');
+        section = (/^[a-z0-9]{1,2}$/i.test(compactRem) ? compactRem : compactRem.slice(0, 2)).toUpperCase();
+      }
+      return `${num}º${isMedio ? 'M' : ''}${section}`.slice(0, 6);
+    }
+
+    return trimmed.slice(0, 4).trim();
+  };
+
+  const list = Array.isArray(coursesList) ? coursesList : [];
+  const existingCourse = editingId ? list.find((c) => c && c.id === editingId) : null;
+  const trimmedExisting = String(existingShort || '').trim();
+
+  let candidate = buildCandidate(cleanName);
+  if (trimmedExisting.length >= 1 && trimmedExisting.length <= 6 && existingCourse) {
+    const sameName = normalizeTextForMatch(existingCourse.name) === normalizeTextForMatch(cleanName);
+    const sameBase = buildCandidate(existingCourse.name) === candidate;
+    if (sameName || sameBase) {
+      candidate = trimmedExisting;
+    }
+  }
+
+  const usedShorts = new Set(
+    list
+      .filter((c) => c && c.id !== editingId)
+      .map((c) => String(c.short || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  if (!usedShorts.has(candidate.toLowerCase())) {
+    return candidate;
+  }
+
+  const words = cleanName.split(' ').filter(Boolean);
+  const lastWord = words.length > 1 ? words[words.length - 1].replace(/[^a-zA-Z0-9ÑñÁÉÍÓÚáéíóú]/g, '') : '';
+  if (lastWord) {
+    const letter = lastWord.slice(0, 1).toUpperCase();
+    const alt1 = `${candidate.slice(0, 5).trim()}${letter}`;
+    if (!usedShorts.has(alt1.toLowerCase())) {
+      return alt1;
+    }
+    const twoChars = lastWord.slice(0, 2).toUpperCase();
+    const alt2 = `${candidate.slice(0, 4).trim()}${twoChars}`;
+    if (!usedShorts.has(alt2.toLowerCase())) {
+      return alt2;
+    }
+  }
+
+  for (let n = 2; n < 100; n++) {
+    const suffix = String(n);
+    const base = candidate.slice(0, Math.max(1, 6 - suffix.length)).trim();
+    const alt = `${base}${suffix}`;
+    if (!usedShorts.has(alt.toLowerCase())) {
+      return alt;
+    }
+  }
+
+  return candidate;
+}
+
 function normalizeTextForMatch(str) {
   return String(str ?? '')
     .normalize('NFD')
@@ -633,13 +729,40 @@ function updateRichSelectTrigger(selectEl) {
   const triggerBtn = selectEl._ccRichTrigger;
   const wrapper = selectEl._ccRichWrapper;
   const opts = selectEl.options ? Array.from(selectEl.options) : [];
-  const selectedOpt =
-    opts[selectEl.selectedIndex] || opts.find((o) => o.selected) || opts[0] || { value: '', textContent: '—' };
 
-  triggerBtn.disabled = Boolean(selectEl.disabled);
+  let selectedOpt = null;
+  if (selectEl.selectedIndex >= 0 && opts[selectEl.selectedIndex]) {
+    selectedOpt = opts[selectEl.selectedIndex];
+  } else {
+    const emptyIdx = opts.findIndex((o) => o.value === '' && !o.disabled);
+    if (emptyIdx >= 0) {
+      selectEl.selectedIndex = emptyIdx;
+      selectedOpt = opts[emptyIdx];
+    } else {
+      selectedOpt = {
+        value: '',
+        textContent: opts.length > 0 && opts.every((o) => o.disabled) ? 'Sin opciones disponibles' : '— Seleccionar —'
+      };
+    }
+  }
+
+  const isDisabled = Boolean(selectEl.disabled);
+  triggerBtn.disabled = isDisabled;
+  if (isDisabled) {
+    triggerBtn.setAttribute('aria-disabled', 'true');
+    if (activeRichSelectState && activeRichSelectState.selectEl === selectEl) {
+      closeActiveRichSelect();
+    }
+  } else {
+    triggerBtn.removeAttribute('aria-disabled');
+  }
   triggerBtn.title = String(selectedOpt?.textContent || '').trim();
   if (wrapper && wrapper.classList) {
-    wrapper.classList.toggle('is-disabled', Boolean(selectEl.disabled));
+    wrapper.classList.toggle(
+      'hidden',
+      Boolean(selectEl.classList && selectEl.classList.contains('hidden')) || Boolean(selectEl.hidden)
+    );
+    wrapper.classList.toggle('is-disabled', isDisabled);
     wrapper.classList.toggle('is-invalid', Boolean(selectEl.classList && selectEl.classList.contains('input-invalid')));
   }
 
@@ -687,7 +810,11 @@ function positionRichSelectPortal(triggerBtn, portal) {
 }
 
 function openRichSelectMenu(selectEl) {
-  if (!selectEl || selectEl.disabled) return;
+  if (!selectEl) return;
+  if (selectEl.disabled) {
+    updateRichSelectTrigger(selectEl);
+    return;
+  }
   const portal = getRichSelectPortal();
   if (!portal) return;
 
@@ -985,7 +1112,11 @@ function enhanceRichSelect(selectEl) {
   }
 
   if (selectEl._ccRichWrapper) {
-    selectEl._ccRichWrapper.classList.toggle('hidden', selectEl.classList.contains('hidden'));
+    selectEl._ccRichWrapper.classList.toggle(
+      'hidden',
+      Boolean(selectEl.classList && selectEl.classList.contains('hidden')) || Boolean(selectEl.hidden)
+    );
+    selectEl._ccRichWrapper.classList.toggle('is-disabled', Boolean(selectEl.disabled));
   }
 
   updateRichSelectTrigger(selectEl);
