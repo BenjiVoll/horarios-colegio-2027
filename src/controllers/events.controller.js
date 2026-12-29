@@ -689,6 +689,16 @@ function initEventListeners() {
     });
   }
 
+  const btnSelectSwapPairMode = document.getElementById('btnSelectSwapPairMode');
+  if (btnSelectSwapPairMode) {
+    btnSelectSwapPairMode.addEventListener('click', () => {
+      ui.selectedPaletteReqId = ui.selectedPaletteReqId === 'SWAP_90' ? null : 'SWAP_90';
+      ui.selectedPaletteTeacherId = null;
+      ui.swapSourceSlot = null;
+      renderSchedulerTab();
+    });
+  }
+
   document.getElementById('btnAutoFillCourse').addEventListener('click', async () => {
     if (!ui.activeCourseId) return;
     const course = state.courses.find((c) => c.id === ui.activeCourseId);

@@ -23,7 +23,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=202707" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=202708" />
 </head>
 <body class="auth-locked">
   <!-- ==================== PANTALLA DE INICIO DE SESIÓN Y PROTECCIÓN DE ACCESO ==================== -->
@@ -273,9 +273,17 @@
                 id="btnSelectSwapMode"
                 class="btn btn-outline btn-sm mode-btn"
                 type="button"
-                title="Modo Mover / Intercambiar: toca 2 bloques para mover o hacer enroque"
+                title="Modo Mover / Intercambiar: toca 2 bloques para hacer enroque (45 min), o toca 2 bloques contiguos de la misma clase para mover 90 min"
               >
                 🔄 Mover
+              </button>
+              <button
+                id="btnSelectSwapPairMode"
+                class="btn btn-outline btn-sm mode-btn"
+                type="button"
+                title="Modo Mover 90 min: selecciona un tramo completo de 90 min (2 bloques) y cámbialo por otro tramo de 90 min"
+              >
+                🔄 Mover 90m
               </button>
               <button
                 id="btnSelectEraser"
@@ -1695,17 +1703,17 @@
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
   <!-- Módulos de Arquitectura de la Aplicación -->
-  <script src="src/config/constants.js?v=202707"></script>
-  <script src="src/config/seedData.js?v=202707"></script>
-  <script src="src/utils/helpers.js?v=202707"></script>
-  <script src="src/utils/validators.js?v=202707"></script>
-  <script src="src/middlewares/auth.middleware.js?v=202707"></script>
-  <script src="src/services/auth.service.js?v=202707"></script>
-  <script src="src/services/storage.service.js?v=202707"></script>
-  <script src="src/services/scheduler.service.js?v=202707"></script>
-  <script src="src/services/tentative.service.js?v=202707"></script>
-  <script src="src/services/pdf.service.js?v=202707"></script>
-  <script src="src/controllers/ui.controller.js?v=202707"></script>
-  <script src="src/controllers/events.controller.js?v=202707"></script>
+  <script src="src/config/constants.js?v=202708"></script>
+  <script src="src/config/seedData.js?v=202708"></script>
+  <script src="src/utils/helpers.js?v=202708"></script>
+  <script src="src/utils/validators.js?v=202708"></script>
+  <script src="src/middlewares/auth.middleware.js?v=202708"></script>
+  <script src="src/services/auth.service.js?v=202708"></script>
+  <script src="src/services/storage.service.js?v=202708"></script>
+  <script src="src/services/scheduler.service.js?v=202708"></script>
+  <script src="src/services/tentative.service.js?v=202708"></script>
+  <script src="src/services/pdf.service.js?v=202708"></script>
+  <script src="src/controllers/ui.controller.js?v=202708"></script>
+  <script src="src/controllers/events.controller.js?v=202708"></script>
 </body>
 </html>

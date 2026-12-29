@@ -731,11 +731,163 @@ function swapOrMoveSlotsInCourse(courseId, fromDay, fromPeriodId, toDay, toPerio
       dayIndex: Number(fromDay),
       periodId: fromPeriodId
     };
-    showToast('🔄 Bloques intercambiados correctamente (sin topones).', 'success');
+    showToast('🔄 Bloques intercambiados correctamente (sin topones).', 'success', { undoable: true });
   } else {
     delete state.assignments[fromKey];
-    showToast('➡️ Bloque movido correctamente.', 'info');
+    showToast('➡️ Bloque movido correctamente.', 'info', { undoable: true });
   }
+
+  saveState();
+  return true;
+}
+
+/**
+ * Devuelve el tramo contiguo de 90 min ([pA, pB], sin recreo intermedio) al que pertenece `periodId` en `dayIndex`.
+ */
+function getContiguousPairForPeriod(periodId, dayIndex) {
+  if (!periodId || !Array.isArray(state.periods)) return null;
+  const pairs = [];
+  let i = 0;
+  while (i < state.periods.length) {
+    const p = state.periods[i];
+    if (!p || p.type === 'break') {
+      i++;
+      continue;
+    }
+    const next = state.periods[i + 1];
+    if (next && next.type !== 'break') {
+      pairs.push([p, next]);
+      i += 2;
+    } else {
+      i++;
+    }
+  }
+  for (const [pA, pB] of pairs) {
+    if (pA.id === periodId || pB.id === periodId) {
+      if (isPeriodDisabledOnDay(pA, dayIndex) || isPeriodDisabledOnDay(pB, dayIndex)) {
+        return null;
+      }
+      return [pA.id, pB.id];
+    }
+  }
+  return null;
+}
+
+/**
+ * Intercambia o mueve atómicamente un bloque doble de 90 minutos ([fA, fB] ↔ [tA, tB])
+ * dentro de un curso, validando conflictos y disponibilidad para todos los docentes y co-docentes.
+ */
+function swapOrMovePairInCourse(courseId, fromDay, fromPairIds, toDay, toPairIds) {
+  if (!state.courses.some((c) => c.id === courseId)) return false;
+  if (!Array.isArray(fromPairIds) || fromPairIds.length !== 2 || !Array.isArray(toPairIds) || toPairIds.length !== 2) {
+    return false;
+  }
+  const fDay = Number(fromDay);
+  const tDay = Number(toDay);
+  if (fDay < 0 || fDay >= DAYS.length || tDay < 0 || tDay >= DAYS.length) return false;
+  if (fDay === tDay && fromPairIds[0] === toPairIds[0] && fromPairIds[1] === toPairIds[1]) return false;
+
+  for (const pid of toPairIds) {
+    const p = state.periods.find((x) => x.id === pid);
+    if (!p || p.type === 'break' || isPeriodDisabledOnDay(p, tDay)) {
+      showToast('No se puede mover un bloque de 90 min a un tramo inhabilitado o recreo.', 'warn');
+      return false;
+    }
+  }
+
+  const fromKeys = [slotKey(courseId, fDay, fromPairIds[0]), slotKey(courseId, fDay, fromPairIds[1])];
+  const toKeys = [slotKey(courseId, tDay, toPairIds[0]), slotKey(courseId, tDay, toPairIds[1])];
+  const srcAssigns = [state.assignments[fromKeys[0]] || null, state.assignments[fromKeys[1]] || null];
+  const dstAssigns = [state.assignments[toKeys[0]] || null, state.assignments[toKeys[1]] || null];
+
+  if (!srcAssigns[0] && !srcAssigns[1]) return false;
+
+  // Validar origen -> destino (ambos bloques de 45 min)
+  for (let idx = 0; idx < 2; idx++) {
+    const a = srcAssigns[idx];
+    if (!a) continue;
+    const dstPid = toPairIds[idx];
+    const participants = [a.teacherId, a.coTeacherId].filter(Boolean);
+    for (const pTid of participants) {
+      const pT = state.teachers.find((t) => t.id === pTid);
+      if (pT && pT.isMultiCourseWorkshop) continue;
+      if (isTeacherUnavailable(pTid, tDay, dstPid)) {
+        showToast(`🚫 ${pT ? pT.name : 'El docente'} no está disponible en el tramo de destino.`, 'error');
+        return false;
+      }
+      const conflict = findTeacherConflict(pTid, tDay, dstPid, courseId);
+      if (conflict) {
+        const otherC = state.courses.find((c) => c.id === conflict.courseId);
+        showToast(
+          `⚠️ No se puede cambiar los 90 min: ${pT ? pT.name : ''} (${pT ? pT.initials : ''}) ya está en ${
+            otherC ? otherC.name : 'otro curso'
+          } en ese tramo.`,
+          'error'
+        );
+        return false;
+      }
+    }
+  }
+
+  // Validar destino -> origen (enroque de ambos bloques de 45 min)
+  for (let idx = 0; idx < 2; idx++) {
+    const b = dstAssigns[idx];
+    if (!b) continue;
+    const srcPid = fromPairIds[idx];
+    const participants = [b.teacherId, b.coTeacherId].filter(Boolean);
+    for (const pTid of participants) {
+      const pT = state.teachers.find((t) => t.id === pTid);
+      if (pT && pT.isMultiCourseWorkshop) continue;
+      if (isTeacherUnavailable(pTid, fDay, srcPid)) {
+        showToast(`🚫 No se puede intercambiar los 90 min: ${pT ? pT.name : ''} no está disponible en el tramo original.`, 'error');
+        return false;
+      }
+      const conflict = findTeacherConflict(pTid, fDay, srcPid, courseId);
+      if (conflict) {
+        const otherC = state.courses.find((c) => c.id === conflict.courseId);
+        showToast(
+          `⚠️ No se puede intercambiar los 90 min: ${pT ? pT.name : ''} (${pT ? pT.initials : ''}) ya está en ${
+            otherC ? otherC.name : 'otro curso'
+          } en el tramo original.`,
+          'error'
+        );
+        return false;
+      }
+    }
+  }
+
+  pushUndoSnapshot();
+
+  for (let idx = 0; idx < 2; idx++) {
+    if (srcAssigns[idx]) {
+      state.assignments[toKeys[idx]] = {
+        ...srcAssigns[idx],
+        dayIndex: tDay,
+        periodId: toPairIds[idx]
+      };
+    } else {
+      delete state.assignments[toKeys[idx]];
+    }
+
+    if (dstAssigns[idx]) {
+      state.assignments[fromKeys[idx]] = {
+        ...dstAssigns[idx],
+        dayIndex: fDay,
+        periodId: fromPairIds[idx]
+      };
+    } else {
+      delete state.assignments[fromKeys[idx]];
+    }
+  }
+
+  const hadDst = Boolean(dstAssigns[0] || dstAssigns[1]);
+  showToast(
+    hadDst
+      ? '🔄 Bloque doble (90 min) intercambiado correctamente (sin topones).'
+      : '➡️ Bloque doble (90 min) movido correctamente.',
+    hadDst ? 'success' : 'info',
+    { undoable: true }
+  );
 
   saveState();
   return true;

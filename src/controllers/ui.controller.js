@@ -117,6 +117,7 @@ function ensureValidSelections() {
     ui.selectedPaletteReqId &&
     ui.selectedPaletteReqId !== 'ERASER' &&
     ui.selectedPaletteReqId !== 'SWAP' &&
+    ui.selectedPaletteReqId !== 'SWAP_90' &&
     ui.selectedPaletteReqId !== 'BRUSH' &&
     !state.requirements.some((r) => r.id === ui.selectedPaletteReqId && r.courseId === ui.activeCourseId)
   ) {
@@ -238,7 +239,7 @@ function renderSchedulerTab() {
     pill.textContent = c.short || c.name.slice(0, 4);
     pill.addEventListener('click', () => {
       ui.activeCourseId = c.id;
-      if (ui.selectedPaletteReqId && !['ERASER', 'SWAP', 'BRUSH'].includes(ui.selectedPaletteReqId)) {
+      if (ui.selectedPaletteReqId && !['ERASER', 'SWAP', 'SWAP_90', 'BRUSH'].includes(ui.selectedPaletteReqId)) {
         ui.selectedPaletteReqId = null;
         ui.selectedPaletteTeacherId = null;
       }
@@ -388,10 +389,10 @@ function renderSchedulerTab() {
     }
   }
 
-  // Validar modo activo (permitir ERASER, SWAP o un reqId válido del curso actual para pintar en 1 clic)
+  // Validar modo activo (permitir ERASER, SWAP, SWAP_90 o un reqId válido del curso actual para pintar en 1 clic)
   if (
     ui.selectedPaletteReqId &&
-    !['ERASER', 'SWAP'].includes(ui.selectedPaletteReqId) &&
+    !['ERASER', 'SWAP', 'SWAP_90'].includes(ui.selectedPaletteReqId) &&
     !state.requirements.some((r) => r.id === ui.selectedPaletteReqId && r.courseId === ui.activeCourseId)
   ) {
     ui.selectedPaletteReqId = null;
@@ -406,6 +407,10 @@ function renderSchedulerTab() {
   if (btnSwapMode) {
     btnSwapMode.classList.toggle('selected', ui.selectedPaletteReqId === 'SWAP');
   }
+  const btnSwapPairMode = document.getElementById('btnSelectSwapPairMode');
+  if (btnSwapPairMode) {
+    btnSwapPairMode.classList.toggle('selected', ui.selectedPaletteReqId === 'SWAP_90');
+  }
 
   const hintEl = document.getElementById('calendarActiveSelectionHint');
   const mobileBar = document.getElementById('mobileActiveSelectionBar');
@@ -417,18 +422,46 @@ function renderSchedulerTab() {
       mobileBarText.textContent = '🧹 Modo Borrador activo — toca un bloque para vaciarlo';
       mobileBar.classList.remove('hidden');
     }
-  } else if (ui.selectedPaletteReqId === 'SWAP') {
+  } else if (ui.selectedPaletteReqId === 'SWAP' || ui.selectedPaletteReqId === 'SWAP_90') {
+    const isPairSelected = Boolean(
+      ui.swapSourceSlot && Array.isArray(ui.swapSourceSlot.periodIds) && ui.swapSourceSlot.periodIds.length === 2
+    );
     if (ui.swapSourceSlot) {
       const srcAssign = state.assignments[slotKey(ui.swapSourceSlot.courseId, ui.swapSourceSlot.dayIndex, ui.swapSourceSlot.periodId)];
       const srcDayName = DAYS[ui.swapSourceSlot.dayIndex]?.name || '';
       const srcLabel = srcAssign ? `${srcAssign.shortCode || srcAssign.subject} (${srcDayName})` : 'Bloque seleccionado';
-      if (hintEl) hintEl.textContent = `🔄 Moviendo ${srcLabel}: los bloques en verde están disponibles para mover o intercambiar.`;
+      if (isPairSelected) {
+        const pA = state.periods.find((p) => p.id === ui.swapSourceSlot.periodIds[0]);
+        const pB = state.periods.find((p) => p.id === ui.swapSourceSlot.periodIds[1]);
+        const pairTag = pA && pB ? `B${pA.num || ''}–B${pB.num || ''}` : '90 min';
+        if (hintEl) {
+          hintEl.textContent = `🔄 Moviendo 90 min · ${srcLabel} (${pairTag}): toca cualquier tramo en verde para intercambiar los 90 min completos.`;
+        }
+        if (mobileBar && mobileBarText) {
+          mobileBarText.textContent = `🔄 Moviendo 90m (${srcLabel}) → toca tramo verde`;
+          mobileBar.classList.remove('hidden');
+        }
+      } else {
+        if (hintEl) {
+          hintEl.textContent = `🔄 Moviendo ${srcLabel} (45 min): toca un destino en verde, o toca el 2º bloque contiguo de la misma clase para mover los 90 min completos.`;
+        }
+        if (mobileBar && mobileBarText) {
+          mobileBarText.textContent = `🔄 Moviendo ${srcLabel} → toca destino en verde`;
+          mobileBar.classList.remove('hidden');
+        }
+      }
+    } else if (ui.selectedPaletteReqId === 'SWAP_90') {
+      if (hintEl) {
+        hintEl.textContent = '🔄 Modo Mover 90 min activo: toca cualquier bloque de una clase doble para seleccionar los 90 min y cambiarlos por otro tramo de 90 min.';
+      }
       if (mobileBar && mobileBarText) {
-        mobileBarText.textContent = `🔄 Moviendo ${srcLabel} → toca destino en verde`;
+        mobileBarText.textContent = '🔄 Mover 90m: toca el 1º tramo de 90 min';
         mobileBar.classList.remove('hidden');
       }
     } else {
-      if (hintEl) hintEl.textContent = '🔄 Modo Mover / Intercambiar activo: toca primero el bloque asignado que deseas mover o cambiar de hora.';
+      if (hintEl) {
+        hintEl.textContent = '🔄 Modo Mover / Intercambiar activo: toca 1 bloque (45 min) o selecciona las 2 casillas contiguas para intercambiar 90 min por otros 90 min.';
+      }
       if (mobileBar && mobileBarText) {
         mobileBarText.textContent = '🔄 Modo Mover: toca el 1º bloque a mover';
         mobileBar.classList.remove('hidden');
@@ -487,7 +520,7 @@ function renderSchedulerTab() {
         .join('');
 
       const activeClearBtn =
-        ui.selectedPaletteReqId && !['ERASER', 'SWAP'].includes(ui.selectedPaletteReqId)
+        ui.selectedPaletteReqId && !['ERASER', 'SWAP', 'SWAP_90'].includes(ui.selectedPaletteReqId)
           ? `<button type="button" class="btn btn-outline btn-xs js-clear-missing-paint">✕ Soltar</button>`
           : '';
 
@@ -833,6 +866,59 @@ function previewSwapTargetValidity(courseId, fromDay, fromPeriodId, toDay, toPer
   return { valid: true, reason: '' };
 }
 
+function previewSwapPairTargetValidity(courseId, fromDay, fromPairIds, toDay, toPairIds) {
+  if (!Array.isArray(fromPairIds) || fromPairIds.length !== 2 || !Array.isArray(toPairIds) || toPairIds.length !== 2) {
+    return { valid: false, reason: '⛔ Tramo de 90 min no disponible' };
+  }
+  const srcAssigns = [
+    state.assignments[slotKey(courseId, fromDay, fromPairIds[0])] || null,
+    state.assignments[slotKey(courseId, fromDay, fromPairIds[1])] || null
+  ];
+  const dstAssigns = [
+    state.assignments[slotKey(courseId, toDay, toPairIds[0])] || null,
+    state.assignments[slotKey(courseId, toDay, toPairIds[1])] || null
+  ];
+  if (!srcAssigns[0] && !srcAssigns[1]) return { valid: false, reason: '' };
+
+  for (let idx = 0; idx < 2; idx++) {
+    const a = srcAssigns[idx];
+    if (!a) continue;
+    const dstPid = toPairIds[idx];
+    for (const tid of [a.teacherId, a.coTeacherId].filter(Boolean)) {
+      const t = state.teachers.find((x) => x.id === tid);
+      if (t && t.isMultiCourseWorkshop) continue;
+      const conflict = findTeacherConflict(tid, toDay, dstPid, courseId);
+      if (conflict) {
+        const otherC = state.courses.find((c) => c.id === conflict.courseId);
+        return { valid: false, reason: `⛔ ${t ? t.initials : ''} ocupado en ${otherC ? otherC.short || otherC.name : 'otro curso'}` };
+      }
+      if (isTeacherUnavailable(tid, toDay, dstPid)) {
+        return { valid: false, reason: `🔒 ${t ? t.initials : ''} no disp.` };
+      }
+    }
+  }
+
+  for (let idx = 0; idx < 2; idx++) {
+    const b = dstAssigns[idx];
+    if (!b) continue;
+    const srcPid = fromPairIds[idx];
+    for (const tid of [b.teacherId, b.coTeacherId].filter(Boolean)) {
+      const t = state.teachers.find((x) => x.id === tid);
+      if (t && t.isMultiCourseWorkshop) continue;
+      const conflict = findTeacherConflict(tid, fromDay, srcPid, courseId);
+      if (conflict) {
+        const otherC = state.courses.find((c) => c.id === conflict.courseId);
+        return { valid: false, reason: `⛔ ${t ? t.initials : ''} ocupado en ${otherC ? otherC.short || otherC.name : 'otro curso'}` };
+      }
+      if (isTeacherUnavailable(tid, fromDay, srcPid)) {
+        return { valid: false, reason: `🔒 ${t ? t.initials : ''} no disp.` };
+      }
+    }
+  }
+
+  return { valid: true, reason: '' };
+}
+
 function renderCourseCalendarGrid() {
   const headerRow = document.getElementById('courseScheduleHeader');
   const tbody = document.getElementById('courseScheduleBody');
@@ -846,7 +932,7 @@ function renderCourseCalendarGrid() {
   const isBrushMode = ui.selectedPaletteReqId === 'BRUSH';
   const activeBrush = isBrushMode ? getActiveBrushPayload() : null;
   const selectedReq =
-    ui.selectedPaletteReqId && !['ERASER', 'SWAP', 'BRUSH'].includes(ui.selectedPaletteReqId)
+    ui.selectedPaletteReqId && !['ERASER', 'SWAP', 'SWAP_90', 'BRUSH'].includes(ui.selectedPaletteReqId)
       ? state.requirements.find((r) => r.id === ui.selectedPaletteReqId)
       : null;
   const selectedPaletteTeacherId = isBrushMode
@@ -904,28 +990,41 @@ function renderCourseCalendarGrid() {
       const key = slotKey(ui.activeCourseId, day.index, period.id);
       const currentAssignment = state.assignments[key];
 
+      const isAnySwapMode = ui.selectedPaletteReqId === 'SWAP' || ui.selectedPaletteReqId === 'SWAP_90';
+      const srcPairIds =
+        ui.swapSourceSlot && Array.isArray(ui.swapSourceSlot.periodIds) && ui.swapSourceSlot.periodIds.length === 2
+          ? ui.swapSourceSlot.periodIds
+          : null;
       const isSwapOrigin =
-        ui.selectedPaletteReqId === 'SWAP' &&
+        isAnySwapMode &&
         ui.swapSourceSlot &&
         ui.swapSourceSlot.courseId === ui.activeCourseId &&
         Number(ui.swapSourceSlot.dayIndex) === Number(day.index) &&
-        ui.swapSourceSlot.periodId === period.id;
+        (srcPairIds ? srcPairIds.includes(period.id) : ui.swapSourceSlot.periodId === period.id);
 
       let swapPreview = null;
       if (isSwapOrigin) {
         td.classList.add('slot-swap-source');
-      } else if (
-        ui.selectedPaletteReqId === 'SWAP' &&
-        ui.swapSourceSlot &&
-        ui.swapSourceSlot.courseId === ui.activeCourseId
-      ) {
-        swapPreview = previewSwapTargetValidity(
-          ui.activeCourseId,
-          ui.swapSourceSlot.dayIndex,
-          ui.swapSourceSlot.periodId,
-          day.index,
-          period.id
-        );
+      } else if (isAnySwapMode && ui.swapSourceSlot && ui.swapSourceSlot.courseId === ui.activeCourseId) {
+        if (srcPairIds) {
+          const dstPairIds =
+            typeof getContiguousPairForPeriod === 'function' ? getContiguousPairForPeriod(period.id, day.index) : null;
+          swapPreview = previewSwapPairTargetValidity(
+            ui.activeCourseId,
+            ui.swapSourceSlot.dayIndex,
+            srcPairIds,
+            day.index,
+            dstPairIds
+          );
+        } else {
+          swapPreview = previewSwapTargetValidity(
+            ui.activeCourseId,
+            ui.swapSourceSlot.dayIndex,
+            ui.swapSourceSlot.periodId,
+            day.index,
+            period.id
+          );
+        }
         td.classList.add(swapPreview.valid ? 'slot-swap-valid' : 'slot-swap-invalid');
       }
 
@@ -1159,14 +1258,34 @@ function handleCourseCellClick(courseId, dayIndex, periodId) {
     return;
   }
 
-  if (ui.selectedPaletteReqId === 'SWAP') {
+  if (ui.selectedPaletteReqId === 'SWAP' || ui.selectedPaletteReqId === 'SWAP_90') {
     const period = state.periods.find((p) => p.id === periodId);
     if (isPeriodDisabledOnDay(period, dayIndex)) {
       showToast('Este bloque no está habilitado para clases.', 'warn');
       return;
     }
 
+    const isSwap90Mode = ui.selectedPaletteReqId === 'SWAP_90';
+    const clickedPair =
+      typeof getContiguousPairForPeriod === 'function' ? getContiguousPairForPeriod(periodId, dayIndex) : null;
+
     if (!ui.swapSourceSlot) {
+      if (isSwap90Mode) {
+        if (!clickedPair) {
+          showToast('Este bloque no forma parte de un tramo doble de 90 min.', 'warn');
+          return;
+        }
+        const a0 = state.assignments[slotKey(courseId, dayIndex, clickedPair[0])];
+        const a1 = state.assignments[slotKey(courseId, dayIndex, clickedPair[1])];
+        if (!a0 && !a1) {
+          showToast('Toca primero un tramo de 90 min que tenga una clase asignada.', 'info');
+          return;
+        }
+        ui.swapSourceSlot = { courseId, dayIndex, periodId: clickedPair[0], periodIds: clickedPair };
+        renderSchedulerTab();
+        return;
+      }
+
       const existing = state.assignments[slotKey(courseId, dayIndex, periodId)];
       if (!existing) {
         showToast('Toca primero un bloque que ya tenga una clase asignada para moverlo o intercambiarlo.', 'info');
@@ -1177,13 +1296,58 @@ function handleCourseCellClick(courseId, dayIndex, periodId) {
       return;
     }
 
+    const activePairIds =
+      Array.isArray(ui.swapSourceSlot.periodIds) && ui.swapSourceSlot.periodIds.length === 2
+        ? ui.swapSourceSlot.periodIds
+        : null;
+
+    // Clic sobre el mismo bloque/tramo origen -> deseleccionar
     if (
       ui.swapSourceSlot.courseId === courseId &&
       Number(ui.swapSourceSlot.dayIndex) === Number(dayIndex) &&
-      ui.swapSourceSlot.periodId === periodId
+      (activePairIds ? activePairIds.includes(periodId) : ui.swapSourceSlot.periodId === periodId)
     ) {
       ui.swapSourceSlot = null;
       renderSchedulerTab();
+      return;
+    }
+
+    // En modo SWAP (45m): si el usuario toca la 2ª casilla contigua del mismo tramo de 90 min (misma asignatura/profesor),
+    // promover automáticamente la selección a los 90 min completos (2 casillas seleccionadas)
+    if (
+      !activePairIds &&
+      ui.swapSourceSlot.courseId === courseId &&
+      Number(ui.swapSourceSlot.dayIndex) === Number(dayIndex) &&
+      clickedPair &&
+      clickedPair.includes(ui.swapSourceSlot.periodId) &&
+      clickedPair.includes(periodId)
+    ) {
+      const aFirst = state.assignments[slotKey(courseId, dayIndex, ui.swapSourceSlot.periodId)];
+      const aSecond = state.assignments[slotKey(courseId, dayIndex, periodId)];
+      const sameClass =
+        aFirst &&
+        aSecond &&
+        aFirst.reqId === aSecond.reqId &&
+        aFirst.teacherId === aSecond.teacherId &&
+        (aFirst.coTeacherId || null) === (aSecond.coTeacherId || null);
+      if (sameClass) {
+        ui.swapSourceSlot = { courseId, dayIndex, periodId: clickedPair[0], periodIds: clickedPair };
+        showToast('⏱️ 90 min seleccionados (2 bloques). Ahora toca el tramo de 90 min de destino en verde.', 'info');
+        renderSchedulerTab();
+        return;
+      }
+    }
+
+    if (activePairIds) {
+      if (!clickedPair) {
+        showToast('Selecciona un tramo válido de 90 min (2 bloques contiguos) como destino.', 'warn');
+        return;
+      }
+      const ok = swapOrMovePairInCourse(courseId, ui.swapSourceSlot.dayIndex, activePairIds, dayIndex, clickedPair);
+      if (ok) {
+        ui.swapSourceSlot = null;
+        renderAll();
+      }
       return;
     }
 
