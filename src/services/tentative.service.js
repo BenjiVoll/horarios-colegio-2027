@@ -1118,6 +1118,8 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
 
   const computeTeacherGapsAndDays = () => {
     let totalGaps = 0;
+    let bigGapPenalty = 0;
+    let maxGap = 0;
     let totalDays = 0;
     let monMissing = 0;
     let lowEarlyTueFri = 0;
@@ -1136,13 +1138,18 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
         if (occ.length > 0) {
           totalDays++;
           if (occ.length >= 2) {
-            totalGaps += Math.max(0, occ[occ.length - 1] - occ[0] + 1 - occ.length);
+            const g = Math.max(0, occ[occ.length - 1] - occ[0] + 1 - occ.length);
+            totalGaps += g;
+            if (g > maxGap) maxGap = g;
+            if (g >= 3) bigGapPenalty += g * g * 180;
+            else if (g === 2) bigGapPenalty += 45;
+            else if (g === 1) bigGapPenalty += 12;
           }
         }
       }
       if (monCount === 0) monMissing++;
     }
-    return { totalGaps, totalDays, monMissing, lowEarlyTueFri };
+    return { totalGaps, bigGapPenalty, maxGap, totalDays, monMissing, lowEarlyTueFri };
   };
 
   const globalScore = () => {
@@ -1154,18 +1161,18 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
       }
     }
     const stats = computeTeacherGapsAndDays();
-    total += stats.monMissing * 5000;
+    total += stats.monMissing * 5000 + stats.bigGapPenalty;
     if (strategyName === 'compact') {
-      total += stats.totalGaps * 110 + stats.totalDays * 45 + stats.lowEarlyTueFri * 65;
+      total += stats.totalGaps * 130 + stats.totalDays * 45 + stats.lowEarlyTueFri * 55;
     } else if (strategyName === 'balanced') {
-      total += stats.totalGaps * 20;
+      total += stats.totalGaps * 45;
     } else {
-      total += stats.totalGaps * 25;
+      total += stats.totalGaps * 45;
     }
     return total;
   };
 
-  const passes = strategyName === 'compact' ? 8 : 6;
+  const passes = 10;
   for (let pass = 0; pass < passes; pass++) {
     let anyImproved = false;
     for (const c of courses) {
@@ -1281,6 +1288,7 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
       totalPlaced,
       unplacedItems,
       totalGaps: stats.totalGaps,
+      maxDayGap: stats.maxGap,
       conflicts: clashes,
       lmPct: lmTotal > 0 ? Math.round((lmMorning * 100) / lmTotal) : 100,
       lmMorning,

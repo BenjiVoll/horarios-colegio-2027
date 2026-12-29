@@ -2057,10 +2057,40 @@ function autoScheduleAllCourses(notify = true) {
             }
             return pen;
           };
-          const totalPolishSc0 = (cid) => totalCourseSc0(cid) + mondayAbsencePen0();
+          const teacherGapPen0 = () => {
+            let pen = 0;
+            for (const t of state.teachers) {
+              if (t.isMultiCourseWorkshop) continue;
+              for (const day of DAYS) {
+                let first = -1;
+                let last = -1;
+                let occCount = 0;
+                let idx = 0;
+                for (const p of classPeriods) {
+                  if (isPeriodDisabledOnDay(p, day.index)) continue;
+                  const arr = busy0.get(`${t.id}__${day.index}__${p.id}`);
+                  if (arr && arr.length > 0) {
+                    if (first === -1) first = idx;
+                    last = idx;
+                    occCount++;
+                  }
+                  idx++;
+                }
+                if (first >= 0 && last > first) {
+                  const g = last - first + 1 - occCount;
+                  if (g > 0) {
+                    pen += (g >= 3 ? g * g * 180 : g === 2 ? 45 : g === 1 ? 12 : 0) + g * 45;
+                  }
+                }
+              }
+            }
+            return pen;
+          };
+          const totalPolishSc0 = (cid) => totalCourseSc0(cid) + mondayAbsencePen0() + teacherGapPen0();
 
-          for (const c of state.courses) {
-            for (let pass = 0; pass < 3; pass++) {
+          for (let pass = 0; pass < 8; pass++) {
+            let anyImp0 = false;
+            for (const c of state.courses) {
               for (let i = 0; i < windows0.length; i++) {
                 for (let j = i + 1; j < windows0.length; j++) {
                   const w1 = windows0[i];
@@ -2108,6 +2138,7 @@ function autoScheduleAllCourses(notify = true) {
                         putW0(w1, b2, sw2);
                         if (totalPolishSc0(c.id) < before) {
                           imp = true;
+                          anyImp0 = true;
                           break;
                         }
                         clearW0(c.id, w2);
@@ -2142,6 +2173,7 @@ function autoScheduleAllCourses(notify = true) {
                       putW0(dstW, b, sw);
                       if (totalPolishSc0(c.id) < before) {
                         moved = true;
+                        anyImp0 = true;
                         break;
                       }
                       clearW0(c.id, dstW);
@@ -2151,6 +2183,7 @@ function autoScheduleAllCourses(notify = true) {
                 }
               }
             }
+            if (!anyImp0) break;
           }
 
           state.assignments = trialAssign;

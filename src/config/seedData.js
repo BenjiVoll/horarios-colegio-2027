@@ -609,7 +609,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
         if (isC4FabianCra && w.t === 3 && (w.day === 1 || w.day === 3)) {
           score += 15;
         } else {
-          score += w.t === 0 ? 0 : w.t === 1 ? 6 : w.t === 2 ? 220 : 320;
+          score += w.t === 0 ? 0 : w.t === 1 ? 6 : w.t === 2 ? 260 : 350;
         }
       } else if (codes[0] === 'EF') {
         // EF de abajo hacia arriba (t3 -> t2 -> t1), nunca t0
@@ -737,14 +737,36 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       putWindowBlock(w, block, sw);
     }
 
-    // 3. Pulido intra-curso para optimizar reglas pedagógicas y asegurar asistencia el lunes (Consejo de Profesores)
-    const teacherMondayCount = (tid) => {
-      let c = 0;
-      for (const k in assignments) {
-        const a = assignments[k];
-        if (a.dayIndex === 0 && (a.teacherId === tid || a.coTeacherId === tid)) c++;
+    // 3. Pulido intra-curso para optimizar reglas pedagógicas, evitar ventanas grandes y asegurar asistencia el lunes (Consejo de Profesores)
+    const classPeriods = periods.filter((p) => p.type !== 'break');
+    const humanTeachers = teachers.filter((t) => !t.isMultiCourseWorkshop);
+
+    const computeTeacherGapMetrics = () => {
+      let totalGaps = 0;
+      let bigGapPenalty = 0;
+      let monMissing = 0;
+      for (const t of humanTeachers) {
+        let monCount = 0;
+        for (let d = 0; d < 5; d++) {
+          const occ = [];
+          classPeriods.forEach((p, idx) => {
+            if (d === 4 && idx >= 6) return;
+            if ((busyMap.get(`${t.id}__${d}__${p.id}`) || []).length > 0) {
+              occ.push(idx);
+              if (d === 0) monCount++;
+            }
+          });
+          if (occ.length >= 2) {
+            const g = Math.max(0, occ[occ.length - 1] - occ[0] + 1 - occ.length);
+            totalGaps += g;
+            if (g >= 3) bigGapPenalty += g * g * 180;
+            else if (g === 2) bigGapPenalty += 45;
+            else if (g === 1) bigGapPenalty += 12;
+          }
+        }
+        if (monCount === 0) monMissing++;
       }
-      return c;
+      return { totalGaps, bigGapPenalty, monMissing };
     };
 
     const totalGlobalScore = () => {
@@ -755,14 +777,13 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
           if (occ && occ.block.fixedDay === null) total += windowPrefScore(occ.block, w);
         }
       }
-      for (const t of teachers) {
-        if (t.isMultiCourseWorkshop) continue;
-        if (teacherMondayCount(t.id) === 0) total += 5000;
-      }
+      const st = computeTeacherGapMetrics();
+      total += st.monMissing * 5000 + st.bigGapPenalty + st.totalGaps * 45;
       return total;
     };
 
-    for (let pass = 0; pass < 6; pass++) {
+    for (let pass = 0; pass < 10; pass++) {
+      let anyImproved = false;
       for (const c of courses) {
         for (let i = 0; i < windows.length; i++) {
           for (let j = i + 1; j < windows.length; j++) {
@@ -804,6 +825,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
                 putWindowBlock(w1, b2, sw2);
                 if (totalGlobalScore() < before) {
                   improved = true;
+                  anyImproved = true;
                   break;
                 }
                 clearWindowBlock(c.id, w2);
@@ -817,6 +839,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
           }
         }
       }
+      if (!anyImproved) break;
     }
   }
 
