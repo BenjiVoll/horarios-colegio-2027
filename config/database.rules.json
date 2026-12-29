@@ -7,8 +7,8 @@
       ".write": "auth != null"
     },
     "$yearKey": {
-      ".read": "auth != null && $yearKey.matches(/^sistema_horarios_[0-9]{4}$/)",
-      ".write": "auth != null && $yearKey.matches(/^sistema_horarios_[0-9]{4}$/)",
+      ".read": "auth != null && $yearKey.matches(/^sistema_horarios_[0-9]{4}(-[A-Za-z0-9]{1,8})?$/)",
+      ".write": "auth != null && $yearKey.matches(/^sistema_horarios_[0-9]{4}(-[A-Za-z0-9]{1,8})?$/)",
       ".validate": "newData.hasChildren(['teachers', 'courses', 'periods', 'requirements', 'updatedAt'])"
     }
   }

@@ -132,6 +132,21 @@ body {
   background: rgba(255, 255, 255, 0.3);
 }
 
+.btn-del-year {
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.btn-del-year:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.45);
+  border-color: rgba(254, 202, 202, 0.7);
+}
+
+.btn-del-year:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
 /* Aviso pedagógico no bloqueante en calendario de curso */
 .pedagogical-alert-banner {
   background: #fffbeb;

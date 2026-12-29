@@ -137,13 +137,22 @@ function getCloudYearsEndpoint() {
   return `${baseUrl}/sistema_horarios_years.json`;
 }
 
+const SCHOOL_YEAR_KEY_REGEX = /^[0-9]{4}(?:-[A-Za-z0-9]{1,8})?$/;
+
+function isValidSchoolYearKey(val) {
+  const s = String(val ?? '').trim();
+  if (!SCHOOL_YEAR_KEY_REGEX.test(s)) return false;
+  const baseYear = Number(s.slice(0, 4));
+  return baseYear >= 2020 && baseYear <= 2099;
+}
+
 function loadAvailableSchoolYears() {
   try {
     const raw = localStorage.getItem(AVAILABLE_YEARS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        const cleaned = [...new Set(parsed.map((y) => String(y).trim()).filter((y) => /^[0-9]{4}$/.test(y)))].sort();
+        const cleaned = [...new Set(parsed.map((y) => String(y).trim()).filter((y) => isValidSchoolYearKey(y)))].sort();
         if (cleaned.length > 0) {
           availableSchoolYears = cleaned;
           return availableSchoolYears;
@@ -158,7 +167,8 @@ function loadAvailableSchoolYears() {
 }
 
 function saveAvailableSchoolYears() {
-  availableSchoolYears = [...new Set(availableSchoolYears.map(String).filter((y) => /^[0-9]{4}$/.test(y)))].sort();
+  availableSchoolYears = [...new Set(availableSchoolYears.map((y) => String(y).trim()).filter((y) => isValidSchoolYearKey(y)))].sort();
+  if (availableSchoolYears.length === 0) availableSchoolYears = ['2027'];
   try {
     localStorage.setItem(AVAILABLE_YEARS_KEY, JSON.stringify(availableSchoolYears));
   } catch (e) {
@@ -167,8 +177,8 @@ function saveAvailableSchoolYears() {
 }
 
 function ensureYearInList(year) {
-  const y = String(year).trim();
-  if (!/^[0-9]{4}$/.test(y)) return;
+  const y = String(year ?? '').trim();
+  if (!isValidSchoolYearKey(y)) return;
   if (!availableSchoolYears.includes(y)) {
     availableSchoolYears.push(y);
     saveAvailableSchoolYears();
@@ -182,6 +192,14 @@ function renderSchoolYearSelector() {
   selectYearEl.innerHTML = availableSchoolYears
     .map((y) => `<option value="${y}" ${y === String(currentSchoolYear) ? 'selected' : ''}>${y}</option>`)
     .join('');
+  const delBtn = document.getElementById('btnDeleteSchoolYear');
+  if (delBtn) {
+    delBtn.disabled = availableSchoolYears.length <= 1;
+    delBtn.title =
+      availableSchoolYears.length <= 1
+        ? 'No puedes eliminar el único año escolar activo'
+        : `Eliminar el año / propuesta "${currentSchoolYear}"`;
+  }
   if (typeof refreshAllRichSelects === 'function') {
     refreshAllRichSelects();
   }

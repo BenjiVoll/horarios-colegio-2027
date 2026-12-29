@@ -350,16 +350,20 @@ function validatePeriodPayload(raw, periodsList) {
 }
 
 /**
- * Valida un año escolar (4 dígitos entre 2020 y 2099).
+ * Valida un año escolar o versión de propuesta (ej. 2027, 2027-1, 2027-2, 2028).
  */
 function validateSchoolYearInput(rawYear) {
   const str = String(rawYear ?? '').trim();
-  if (!/^[0-9]{4}$/.test(str)) {
-    return { ok: false, fieldId: 'inputNewSchoolYear', error: 'El año escolar debe tener exactamente 4 dígitos (ej. 2028).' };
+  if (!/^[0-9]{4}(?:-[A-Za-z0-9]{1,8})?$/.test(str)) {
+    return {
+      ok: false,
+      fieldId: 'inputNewSchoolYear',
+      error: 'Usa un año de 4 dígitos o versión con guion (ej. 2027-1, 2027-2 o 2028).'
+    };
   }
-  const y = Number(str);
+  const y = Number(str.slice(0, 4));
   if (y < 2020 || y > 2099) {
-    return { ok: false, fieldId: 'inputNewSchoolYear', error: 'El año escolar debe estar entre 2020 y 2099.' };
+    return { ok: false, fieldId: 'inputNewSchoolYear', error: 'El año base debe estar entre 2020 y 2099.' };
   }
   return { ok: true, value: str };
 }

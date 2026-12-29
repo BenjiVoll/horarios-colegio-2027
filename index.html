@@ -23,7 +23,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=202706" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=202707" />
 </head>
 <body class="auth-locked">
   <!-- ==================== PANTALLA DE INICIO DE SESIÓN Y PROTECCIÓN DE ACCESO ==================== -->
@@ -116,7 +116,8 @@
           <select id="selectSchoolYear" class="year-select">
             <option value="2027" selected>2027</option>
           </select>
-          <button type="button" class="btn-add-year" id="btnAddSchoolYear" title="Crear o clonar un nuevo Año Escolar">+</button>
+          <button type="button" class="btn-add-year" id="btnAddSchoolYear" title="Crear o clonar un nuevo Año Escolar o Propuesta (ej. 2027-1, 2027-2)">+</button>
+          <button type="button" class="btn-add-year btn-del-year" id="btnDeleteSchoolYear" title="Eliminar el Año / Propuesta actual">🗑️</button>
         </div>
 
         <div class="conflict-badge" id="globalConflictBadge" title="Estado de validación de topones en todo el colegio (clic para revisar)">
@@ -1056,8 +1057,8 @@
       ".write": "auth != null"
     },
     "$yearKey": {
-      ".read": "auth != null && $yearKey.matches(/^sistema_horarios_[0-9]{4}$/)",
-      ".write": "auth != null && $yearKey.matches(/^sistema_horarios_[0-9]{4}$/)",
+      ".read": "auth != null && $yearKey.matches(/^sistema_horarios_[0-9]{4}(-[A-Za-z0-9]{1,8})?$/)",
+      ".write": "auth != null && $yearKey.matches(/^sistema_horarios_[0-9]{4}(-[A-Za-z0-9]{1,8})?$/)",
       ".validate": "newData.hasChildren(['teachers', 'courses', 'periods', 'requirements', 'updatedAt'])"
     }
   }
@@ -1664,12 +1665,15 @@
             Crea un año escolar independiente en el sistema y elige si deseas copiar la planta docente y planes de estudio desde el año actual (<strong id="newYearSourceLabel">2027</strong>).
           </p>
           <div class="form-group">
-            <label for="inputNewSchoolYear">Nuevo Año Escolar (4 dígitos) *</label>
-            <input type="number" id="inputNewSchoolYear" class="form-control" min="2024" max="2099" placeholder="Ej: 2028" required />
+            <label for="inputNewSchoolYear">Nuevo Año o Versión de Propuesta (ej. 2027-1, 2027-2, 2028) *</label>
+            <input type="text" id="inputNewSchoolYear" class="form-control" maxlength="13" placeholder="Ej: 2027-1, 2027-2 o 2028" required />
           </div>
           <div class="form-group">
-            <label for="selectNewYearMode">Base Inicial para este Año</label>
+            <label for="selectNewYearMode">Base Inicial para este Año / Propuesta</label>
             <select id="selectNewYearMode" class="form-control">
+              <option value="proposal_v1">🎯 Propuesta Versión 1 — Equilibrio B1–B4 (304/304 · Vie libre K/D/V)</option>
+              <option value="proposal_v2">⭐ Propuesta Versión 2 — Compactación Docente (21 vent. · Vie libre K/D/V · Mar libre MP)</option>
+              <option value="proposal_v3">🔄 Propuesta Versión 3 — Alternancia Cognitiva (5 docentes con día libre)</option>
               <option value="clone_structure">📋 Clonar docentes, cursos, bloques y planes del año actual (horario en blanco 0/38)</option>
               <option value="clone_all">📄 Clonar todo del año actual (incluyendo bloques de horario ya asignados)</option>
               <option value="official_2027">📅 Cargar Nómina, Jefaturas, Asistentes y Carga Oficial 2027</option>
@@ -1691,17 +1695,17 @@
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
   <!-- Módulos de Arquitectura de la Aplicación -->
-  <script src="src/config/constants.js?v=202706"></script>
-  <script src="src/config/seedData.js?v=202706"></script>
-  <script src="src/utils/helpers.js?v=202706"></script>
-  <script src="src/utils/validators.js?v=202706"></script>
-  <script src="src/middlewares/auth.middleware.js?v=202706"></script>
-  <script src="src/services/auth.service.js?v=202706"></script>
-  <script src="src/services/storage.service.js?v=202706"></script>
-  <script src="src/services/scheduler.service.js?v=202706"></script>
-  <script src="src/services/tentative.service.js?v=202706"></script>
-  <script src="src/services/pdf.service.js?v=202706"></script>
-  <script src="src/controllers/ui.controller.js?v=202706"></script>
-  <script src="src/controllers/events.controller.js?v=202706"></script>
+  <script src="src/config/constants.js?v=202707"></script>
+  <script src="src/config/seedData.js?v=202707"></script>
+  <script src="src/utils/helpers.js?v=202707"></script>
+  <script src="src/utils/validators.js?v=202707"></script>
+  <script src="src/middlewares/auth.middleware.js?v=202707"></script>
+  <script src="src/services/auth.service.js?v=202707"></script>
+  <script src="src/services/storage.service.js?v=202707"></script>
+  <script src="src/services/scheduler.service.js?v=202707"></script>
+  <script src="src/services/tentative.service.js?v=202707"></script>
+  <script src="src/services/pdf.service.js?v=202707"></script>
+  <script src="src/controllers/ui.controller.js?v=202707"></script>
+  <script src="src/controllers/events.controller.js?v=202707"></script>
 </body>
 </html>

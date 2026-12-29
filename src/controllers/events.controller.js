@@ -415,13 +415,46 @@ function initEventListeners() {
 
   if (btnAddSchoolYear && newYearModal) {
     btnAddSchoolYear.addEventListener('click', () => {
-      const numericYears = availableSchoolYears.map(Number).filter((n) => !Number.isNaN(n));
-      const suggested = numericYears.length > 0 ? Math.max(...numericYears) + 1 : 2028;
-      if (inputNewYear) inputNewYear.value = String(suggested);
+      const baseYear = String(currentSchoolYear || '2027').slice(0, 4);
+      let suggested = `${baseYear}-1`;
+      let seq = 1;
+      while (availableSchoolYears.includes(`${baseYear}-${seq}`) && seq < 20) {
+        seq++;
+      }
+      suggested = `${baseYear}-${seq}`;
+      if (inputNewYear) inputNewYear.value = suggested;
       if (newYearSourceLabel) newYearSourceLabel.textContent = currentSchoolYear;
       newYearModal.classList.remove('hidden');
       if (typeof refreshAllRichSelects === 'function') refreshAllRichSelects(newYearModal);
-      if (inputNewYear) inputNewYear.focus();
+      if (inputNewYear) {
+        inputNewYear.focus();
+        inputNewYear.select();
+      }
+    });
+  }
+
+  const btnDeleteSchoolYear = document.getElementById('btnDeleteSchoolYear');
+  if (btnDeleteSchoolYear) {
+    btnDeleteSchoolYear.addEventListener('click', async () => {
+      if (availableSchoolYears.length <= 1) {
+        showToast('⚠️ No puedes eliminar el único año escolar disponible.', 'warn');
+        return;
+      }
+      const target = String(currentSchoolYear);
+      const ok = await askConfirmSwal({
+        title: `¿Eliminar "${target}"?`,
+        html:
+          `<p>Se eliminará permanentemente toda la planificación del año / propuesta <strong>${escapeHtml(target)}</strong> (en este navegador y en Firebase).</p>` +
+          `<p style="font-size:0.82rem; color:#dc2626; margin-top:0.45rem;">Esta acción no se puede deshacer con Ctrl+Z.</p>`,
+        icon: 'warning',
+        confirmText: `🗑️ Sí, eliminar ${target}`,
+        cancelText: 'Cancelar',
+        danger: true
+      });
+      if (!ok) return;
+      if (typeof deleteSchoolYear === 'function') {
+        await deleteSchoolYear(target);
+      }
     });
   }
 
@@ -465,11 +498,44 @@ function initEventListeners() {
         if (!proceed) return;
       }
 
-      const allowedModes = ['clone_structure', 'clone_all', 'official_2027', 'blank_base'];
+      const allowedModes = [
+        'proposal_v1',
+        'proposal_v2',
+        'proposal_v3',
+        'clone_structure',
+        'clone_all',
+        'official_2027',
+        'blank_base'
+      ];
       const rawMode = selectNewYearMode ? selectNewYearMode.value : 'clone_structure';
       const mode = allowedModes.includes(rawMode) ? rawMode : 'clone_structure';
       let nextState;
-      if (mode === 'clone_all') {
+      if (
+        (mode === 'proposal_v1' || mode === 'proposal_v2' || mode === 'proposal_v3') &&
+        typeof getInstitutionalBaseData === 'function'
+      ) {
+        nextState = getInstitutionalBaseData(false, true);
+        if (typeof solveInstitutionalProposalVariant === 'function') {
+          const prevStateRef = state;
+          state = nextState;
+          try {
+            const stratMap = {
+              proposal_v1: { strategy: 'balanced', seed: 313 },
+              proposal_v2: { strategy: 'compact', seed: 2719 },
+              proposal_v3: { strategy: 'alternating', seed: 999 }
+            };
+            const cfg = stratMap[mode];
+            const itemsForProp = (nextState.requirements || []).map((r) => ({
+              ...r,
+              preferredPeriodIds: Array.isArray(r.preferredPeriodIds) ? [...r.preferredPeriodIds] : null
+            }));
+            const solved = solveInstitutionalProposalVariant(itemsForProp, cfg.strategy, cfg.seed);
+            nextState.assignments = solved.assignments || {};
+          } finally {
+            state = prevStateRef;
+          }
+        }
+      } else if (mode === 'clone_all') {
         nextState = JSON.parse(JSON.stringify(state));
         nextState.leaves = [];
       } else if (mode === 'clone_structure') {

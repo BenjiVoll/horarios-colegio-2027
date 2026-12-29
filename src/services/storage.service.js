@@ -738,7 +738,8 @@ async function syncAvailableYearsFromCloud() {
       let changed = false;
       remoteYears.forEach((y) => {
         const clean = String(y).trim();
-        if (/^[0-9]{4}$/.test(clean) && !availableSchoolYears.includes(clean)) {
+        const isOk = typeof isValidSchoolYearKey === 'function' ? isValidSchoolYearKey(clean) : /^[0-9]{4}(?:-[A-Za-z0-9]{1,8})?$/.test(clean);
+        if (isOk && !availableSchoolYears.includes(clean)) {
           availableSchoolYears.push(clean);
           changed = true;
         }
@@ -753,37 +754,103 @@ async function syncAvailableYearsFromCloud() {
   }
 }
 
-async function pushAvailableYearsToCloud() {
-  if (!isAuthenticated()) return;
+async function pushAvailableYearsToCloud(options = {}) {
+  if (!isAuthenticated()) return false;
   const endpoint = getCloudYearsEndpoint();
-  if (!endpoint) return;
+  if (!endpoint) return false;
+  const replaceRemote = Boolean(options && options.replaceRemote);
   try {
-    const getRes = await authenticatedDatabaseFetch(endpoint, { cache: 'no-store' }, `t=${Date.now()}`);
-    if (!getRes.ok) {
-      throw new Error(`HTTP ${getRes.status}`);
-    }
-    const remoteYears = normalizeFirebaseArray(await getRes.json());
-    let merged = false;
-    remoteYears.forEach((y) => {
-      const clean = String(y).trim();
-      if (/^[0-9]{4}$/.test(clean) && !availableSchoolYears.includes(clean)) {
-        availableSchoolYears.push(clean);
-        merged = true;
+    if (!replaceRemote) {
+      const getRes = await authenticatedDatabaseFetch(endpoint, { cache: 'no-store' }, `t=${Date.now()}`);
+      if (getRes.ok) {
+        const remoteYears = normalizeFirebaseArray(await getRes.json());
+        let merged = false;
+        remoteYears.forEach((y) => {
+          const clean = String(y).trim();
+          const isOk =
+            typeof isValidSchoolYearKey === 'function'
+              ? isValidSchoolYearKey(clean)
+              : /^[0-9]{4}(?:-[A-Za-z0-9]{1,8})?$/.test(clean);
+          if (isOk && !availableSchoolYears.includes(clean)) {
+            availableSchoolYears.push(clean);
+            merged = true;
+          }
+        });
+        saveAvailableSchoolYears();
+        if (merged) {
+          renderSchoolYearSelector();
+        }
       }
-    });
-    saveAvailableSchoolYears();
-    if (merged) {
-      renderSchoolYearSelector();
+    } else {
+      saveAvailableSchoolYears();
     }
 
-    await authenticatedDatabaseFetch(endpoint, {
+    const putRes = await authenticatedDatabaseFetch(endpoint, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(availableSchoolYears)
     });
+    return putRes.ok;
   } catch (err) {
     console.warn('No se pudo publicar lista de años escolares:', err);
+    return false;
   }
+}
+
+async function deleteSchoolYear(yearToDelete = currentSchoolYear) {
+  const target = String(yearToDelete || '').trim();
+  if (!target) return false;
+  loadAvailableSchoolYears();
+  if (availableSchoolYears.length <= 1) {
+    showToast('⚠️ No puedes eliminar el único año escolar disponible.', 'warn');
+    return false;
+  }
+  if (!availableSchoolYears.includes(target)) {
+    return false;
+  }
+
+  cancelPendingAutoSave();
+  let cloudDeleted = true;
+  if (isAuthenticated() && getActiveFirebaseUrl()) {
+    try {
+      const endpoint = getCloudEndpoint(target);
+      if (endpoint) {
+        const delRes = await authenticatedDatabaseFetch(endpoint, { method: 'DELETE' });
+        if (!delRes.ok) {
+          cloudDeleted = false;
+          let errMsg = `HTTP ${delRes.status}`;
+          try {
+            const b = await delRes.json();
+            if (b && b.error) errMsg = `HTTP ${delRes.status}: ${b.error}`;
+          } catch (e) {}
+          console.warn('No se pudo eliminar el nodo remoto del año:', errMsg);
+        }
+      }
+    } catch (err) {
+      cloudDeleted = false;
+      console.warn('Error al eliminar año en Firebase:', err);
+    }
+  }
+
+  discardLocalDraftForYear(target);
+  saveSyncedAtForYear(target, 0);
+
+  availableSchoolYears = availableSchoolYears.filter((y) => y !== target);
+  saveAvailableSchoolYears();
+  await pushAvailableYearsToCloud({ replaceRemote: true });
+
+  const nextYear = availableSchoolYears.includes('2027') ? '2027' : availableSchoolYears[0];
+  loadState(nextYear);
+  if (typeof renderAll === 'function') renderAll(true);
+  renderSchoolYearSelector();
+
+  showToast(
+    cloudDeleted
+      ? `🗑️ Año / propuesta "${target}" eliminado correctamente. Cambiado a ${nextYear}.`
+      : `🗑️ "${target}" eliminado localmente (cambiado a ${nextYear}). Si aún existía en la nube, revisa las reglas de Firebase.`,
+    cloudDeleted ? 'success' : 'warn'
+  );
+  return true;
 }
 
 async function checkCloudAndPullIfNeeded(year = currentSchoolYear) {
@@ -815,9 +882,12 @@ function loadState(year = null) {
   cancelPendingAutoSave();
   loadAvailableSchoolYears();
 
+  const isValidYr = (v) =>
+    typeof isValidSchoolYearKey === 'function' ? isValidSchoolYearKey(v) : /^[0-9]{4}(?:-[A-Za-z0-9]{1,8})?$/.test(v);
+
   if (year !== null && year !== undefined && String(year).trim() !== '') {
     const candidate = String(year).trim();
-    currentSchoolYear = /^[0-9]{4}$/.test(candidate) ? candidate : '2027';
+    currentSchoolYear = isValidYr(candidate) ? candidate : '2027';
   } else {
     let storedYear = '';
     try {
@@ -825,7 +895,7 @@ function loadState(year = null) {
     } catch (e) {
       storedYear = '';
     }
-    currentSchoolYear = /^[0-9]{4}$/.test(storedYear) ? storedYear : '2027';
+    currentSchoolYear = isValidYr(storedYear) ? storedYear : '2027';
   }
   try {
     localStorage.setItem(ACTIVE_YEAR_KEY, currentSchoolYear);
