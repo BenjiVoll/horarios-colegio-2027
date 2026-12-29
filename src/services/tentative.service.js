@@ -157,7 +157,7 @@ function openTentativeSchedulerModal() {
   if (
     tentativeDraft.autoProposals.length === 0 &&
     (state.courses || []).length > 0 &&
-    (state.requirements || []).length > 0
+    (state.teachers || []).length > 0
   ) {
     generateInstitutionalThreeProposals({ silent: true });
   }
@@ -588,9 +588,11 @@ function buildAutoCurriculumItemsFromRoster(options = {}) {
       if (ht) return ht;
     }
 
-    // 2. Talleres -> equipo de talleres multi-curso
+    // 2. Talleres -> equipo de talleres multi-curso (priorizar isMultiCourseWorkshop antes de buscar "taller" en especialidad)
     if (shortCode === 'TE' || shortCode === 'TR') {
-      const ws = teachers.find((t) => t.isMultiCourseWorkshop || normalizeTextForMatch(t.specialty).includes('taller'));
+      const ws =
+        teachers.find((t) => t.isMultiCourseWorkshop) ||
+        teachers.find((t) => normalizeTextForMatch(t.specialty).includes('equipo taller'));
       if (ws) return ws;
     }
 
@@ -702,7 +704,7 @@ function buildAutoCurriculumItemsFromRoster(options = {}) {
           { shortCode: 'ING', subject: 'INGLÉS', hours: 4 },
           { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', hours: 2 },
           { shortCode: 'ART', subject: 'ARTES VISUALES', hours: 2 },
-          { shortCode: 'MUS', subject: 'MÚSICA', hours: isSeventhOrEighth ? 1 : 2 },
+          { shortCode: 'MUS', subject: 'MÚSICA', hours: 2 },
           { shortCode: 'REL', subject: 'RELIGIÓN', hours: 2 },
           { shortCode: 'TEC', subject: 'TECNOLOGÍA', hours: 1 },
           { shortCode: 'ORI', subject: 'ORIENTACIÓN', hours: 1 },
@@ -1345,9 +1347,23 @@ function generateInstitutionalThreeProposals({ silent = false } = {}) {
     (r) => r && r.courseId && r.teacherId && Number(r.hoursPerWeek || 0) > 0
   );
   if (sourceReqs.length === 0 && typeof getInstitutionalBaseData === 'function') {
-    sourceReqs = (getInstitutionalBaseData(false, true).requirements || []).filter(
+    const seedBase = getInstitutionalBaseData(false, true);
+    sourceReqs = (seedBase.requirements || []).filter(
       (r) => r && r.courseId && r.teacherId && Number(r.hoursPerWeek || 0) > 0
     );
+    // Asegurar que existan en state.teachers los docentes referenciados por la plantilla (ej. t_pend5 o t_taller en años clonados)
+    const existingIds = new Set((state.teachers || []).map((t) => t.id));
+    const neededTeacherIds = new Set();
+    sourceReqs.forEach((r) => {
+      if (r.teacherId) neededTeacherIds.add(r.teacherId);
+      if (r.coTeacherId) neededTeacherIds.add(r.coTeacherId);
+    });
+    (seedBase.teachers || []).forEach((st) => {
+      if (neededTeacherIds.has(st.id) && !existingIds.has(st.id)) {
+        state.teachers.push({ ...st });
+        existingIds.add(st.id);
+      }
+    });
   }
 
   const baseItems = sourceReqs.map((r, idx) => ({
@@ -1440,7 +1456,12 @@ function generateInstitutionalThreeProposals({ silent = false } = {}) {
  */
 function autoGenerateFullSchoolProposals() {
   const existingTotalHours = (state.requirements || []).reduce((acc, r) => acc + Number(r?.hoursPerWeek || 0), 0);
-  if (existingTotalHours >= 100) {
+  const hasInstitutionalCoursesAndTeachers =
+    (state.courses || []).length >= 8 &&
+    ['t_kh', 't_ml', 't_dj', 't_ac', 't_ps', 't_mp', 't_ff', 't_tc'].every((tid) =>
+      (state.teachers || []).some((t) => t && t.id === tid)
+    );
+  if (existingTotalHours >= 100 || hasInstitutionalCoursesAndTeachers) {
     return generateInstitutionalThreeProposals({ silent: false });
   }
 

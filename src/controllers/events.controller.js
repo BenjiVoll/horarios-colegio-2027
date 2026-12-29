@@ -517,6 +517,7 @@ function initEventListeners() {
       undoStack = [];
       redoStack = [];
       lastSyncedUpdatedAt = 0;
+      if (typeof saveSyncedAtForYear === 'function') saveSyncedAtForYear(targetYear, 0);
       ui.selectedPaletteReqId = null;
       ui.selectedPaletteTeacherId = null;
       ui.swapSourceSlot = null;

@@ -3,6 +3,7 @@
    ========================================================================== */
 let lastCloudStatus = 'disconnected';
 let lastCloudStatusMessage = '';
+let lastCloudErrorDetail = '';
 let pendingCommitSave = false;
 let autoSaveFailed = false;
 let lastAutoSaveErrorToastAt = 0;
@@ -201,7 +202,9 @@ function updateCloudStatusUI(status, customMessage = '') {
     dot.classList.add('error');
     text.textContent = resolvedMessage;
     if (banner) {
-      banner.textContent = 'No se pudo sincronizar. Verifica tu sesión activa y las Reglas de Seguridad en Firebase.';
+      banner.textContent = lastCloudErrorDetail
+        ? `Error de sincronización: ${lastCloudErrorDetail}. Verifica tu sesión activa y las Reglas de Seguridad en Firebase.`
+        : 'No se pudo sincronizar. Verifica tu sesión activa y las Reglas de Seguridad en Firebase.';
     }
   } else {
     dot.classList.add('disconnected');
@@ -248,9 +251,18 @@ async function pushStateToCloud(year = currentSchoolYear) {
     });
 
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+      let errMsg = `HTTP ${res.status}`;
+      try {
+        const errBody = await res.json();
+        if (errBody && errBody.error) errMsg = `HTTP ${res.status}: ${errBody.error}`;
+      } catch (e) {
+        // noop
+      }
+      lastCloudErrorDetail = errMsg;
+      throw new Error(errMsg);
     }
 
+    lastCloudErrorDetail = '';
     saveSyncedAtForYear(year, pushedAt);
     if (String(year) === String(currentSchoolYear)) {
       // Solo sobrescribir state.updatedAt si el usuario no realizó una edición concurrente mientras subía
@@ -264,6 +276,7 @@ async function pushStateToCloud(year = currentSchoolYear) {
     return true;
   } catch (err) {
     console.error('Error al guardar en Firebase:', err);
+    lastCloudErrorDetail = String(err?.message || err || 'Error desconocido');
     updateCloudStatusUI('error', '☁️ Error al guardar');
     return false;
   } finally {
@@ -543,7 +556,8 @@ async function commitSaveToDatabase() {
         autoSaveFailed = true;
         updateSaveButtonUI('error');
         if (localSavedOk) {
-          showToast('⚠️ Se guardó en borrador local, pero hubo un problema al subir a la nube.', 'warn');
+          const detailSuffix = lastCloudErrorDetail ? ` (${lastCloudErrorDetail})` : '';
+          showToast(`⚠️ Se guardó en borrador local, pero falló la subida a la nube${detailSuffix}.`, 'warn');
         } else {
           showToast(
             '❌ Error al subir a la nube y el almacenamiento local está lleno o bloqueado. Descarga un respaldo JSON.',

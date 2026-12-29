@@ -3731,6 +3731,15 @@ body {
   z-index: 10000 !important;
 }
 
+.swal2-container.swal2-top-end {
+  padding-top: 66px !important;
+  pointer-events: none;
+}
+
+.swal2-container.swal2-top-end .swal2-popup {
+  pointer-events: auto;
+}
+
 .cc-swal-popup {
   border-radius: 16px !important;
   padding: 1.4rem 1.5rem 1.35rem !important;
