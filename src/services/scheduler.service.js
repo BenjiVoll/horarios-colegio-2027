@@ -2061,6 +2061,8 @@ function autoScheduleAllCourses(notify = true) {
             let pen = 0;
             for (const t of state.teachers) {
               if (t.isMultiCourseWorkshop) continue;
+              const load = plannedByT0[t.id] || 0;
+              let workDays = 0;
               for (const day of DAYS) {
                 let first = -1;
                 let last = -1;
@@ -2076,13 +2078,23 @@ function autoScheduleAllCourses(notify = true) {
                   }
                   idx++;
                 }
-                if (first >= 0 && last > first) {
-                  const g = last - first + 1 - occCount;
-                  if (g > 0) {
-                    pen += (g >= 3 ? g * g * 180 : g === 2 ? 45 : g === 1 ? 12 : 0) + g * 45;
+                if (occCount > 0) {
+                  workDays++;
+                  if (occCount <= 2) {
+                    pen += load >= 18 ? (day.index === 0 ? 220 : 480) : 60;
+                  }
+                  if (first >= 0 && last > first) {
+                    const g = last - first + 1 - occCount;
+                    if (g > 0) {
+                      pen += (g >= 3 ? g * g * 240 : g === 2 ? 130 : g === 1 ? 25 : 0) + g * 85;
+                    }
                   }
                 }
               }
+              if (load > 0 && load <= 26 && workDays >= 5) {
+                pen += 380;
+              }
+              pen += workDays * 55;
             }
             return pen;
           };

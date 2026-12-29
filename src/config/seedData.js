@@ -560,10 +560,24 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       }
     }
 
+    const preferredDaysOff = {
+      t_kh: new Set([4]),
+      t_vm: new Set([4]),
+      t_dj: new Set([4]),
+      t_mp: new Set([1]),
+      t_ap: new Set([2]),
+      t_pend5: new Set([1, 3])
+    };
+
     const isWindowForbiddenForBlock = (block, w) => {
       // Regla estricta: Educación Física NUNCA en los primeros 2 bloques (tramo 0: p1-p2)
       if (block.reqA.shortCode === 'EF' || block.reqB.shortCode === 'EF') {
         if (w.t === 0) return true;
+      }
+      // Día libre completo el viernes para docentes de <= 21h en ciclo básico / música (evita venir por 1 sola clase)
+      const tids = [block.reqA.teacherId, block.coA, block.reqB.teacherId, block.coB].filter(Boolean);
+      if (w.day === 4 && (tids.includes('t_kh') || tids.includes('t_vm') || tids.includes('t_dj'))) {
+        return true;
       }
       return false;
     };
@@ -599,7 +613,14 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
         const ex = placedWindow[`${block.courseId}__${w.day}__${t}`];
         if (!ex) continue;
         if (codes.includes(ex.block.reqA.shortCode) || codes.includes(ex.block.reqB.shortCode)) {
-          score += 1200;
+          score += 3500;
+        }
+      }
+
+      const tids = blockTeachers(block);
+      for (const tid of tids) {
+        if (preferredDaysOff[tid] && preferredDaysOff[tid].has(w.day)) {
+          score += 350;
         }
       }
 
@@ -609,20 +630,20 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
         if (isC4FabianCra && w.t === 3 && (w.day === 1 || w.day === 3)) {
           score += 15;
         } else {
-          score += w.t === 0 ? 0 : w.t === 1 ? 6 : w.t === 2 ? 260 : 350;
+          score += w.t === 0 ? 0 : w.t === 1 ? 10 : w.t === 2 ? 170 : 250;
         }
       } else if (codes[0] === 'EF') {
         // EF de abajo hacia arriba (t3 -> t2 -> t1), nunca t0
-        score += w.t === 3 ? 0 : w.t === 2 ? 15 : w.t === 1 ? 90 : 9999;
+        score += w.t === 3 ? 0 : w.t === 2 ? 15 : w.t === 1 ? 95 : 9999;
       } else {
-        // Docentes de <= 26h llenar de abajo hacia arriba; >= 29h neutral
-        const tids = blockTeachers(block);
+        // Docentes de <= 26h llenar de abajo hacia arriba (entrada más tarde Mar-Vie); >= 29h neutral
         const allLow = tids.length > 0 && tids.every((tid) => (plannedLoad[tid] || 0) <= 26);
-        const hasHigh = tids.some((tid) => (plannedLoad[tid] || 0) >= 29);
         if (allLow) {
-          score += w.t === 3 ? 0 : w.t === 2 ? 8 : w.t === 1 ? 50 : 160;
-        } else if (!hasHigh) {
-          score += w.t === 3 ? 4 : w.t === 2 ? 0 : w.t === 1 ? 35 : 95;
+          if (w.day >= 1) {
+            score += w.t === 3 ? 0 : w.t === 2 ? 6 : w.t === 1 ? 55 : 220;
+          } else {
+            score += w.t === 3 ? 0 : w.t === 2 ? 8 : w.t === 1 ? 50 : 160;
+          }
         } else {
           score += w.t === 2 ? 4 : w.t === 3 ? 6 : w.t === 1 ? 15 : 30;
         }
@@ -664,7 +685,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
     }
 
     // 2. Resolución exacta sobre tramos de 90 min con búsqueda tabú determinista
-    let seed = 1337;
+    let seed = 2719;
     const rand = (n) => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed % n;
@@ -744,9 +765,13 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
     const computeTeacherGapMetrics = () => {
       let totalGaps = 0;
       let bigGapPenalty = 0;
+      let totalDays = 0;
       let monMissing = 0;
+      let lowEarlyTueFri = 0;
+      let singleClassPenalty = 0;
       for (const t of humanTeachers) {
         let monCount = 0;
+        let tDays = 0;
         for (let d = 0; d < 5; d++) {
           const occ = [];
           classPeriods.forEach((p, idx) => {
@@ -754,19 +779,34 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
             if ((busyMap.get(`${t.id}__${d}__${p.id}`) || []).length > 0) {
               occ.push(idx);
               if (d === 0) monCount++;
+              if (d >= 1 && idx <= 1 && (plannedLoad[t.id] || 0) <= 26) lowEarlyTueFri++;
             }
           });
-          if (occ.length >= 2) {
-            const g = Math.max(0, occ[occ.length - 1] - occ[0] + 1 - occ.length);
-            totalGaps += g;
-            if (g >= 3) bigGapPenalty += g * g * 180;
-            else if (g === 2) bigGapPenalty += 45;
-            else if (g === 1) bigGapPenalty += 12;
+          if (occ.length > 0) {
+            tDays++;
+            totalDays++;
+            if (occ.length <= 2) {
+              if ((plannedLoad[t.id] || 0) >= 18) {
+                singleClassPenalty += d === 0 ? 220 : 480;
+              } else {
+                singleClassPenalty += 60;
+              }
+            }
+            if (occ.length >= 2) {
+              const g = Math.max(0, occ[occ.length - 1] - occ[0] + 1 - occ.length);
+              totalGaps += g;
+              if (g >= 3) bigGapPenalty += g * g * 240;
+              else if (g === 2) bigGapPenalty += 130;
+              else if (g === 1) bigGapPenalty += 25;
+            }
           }
         }
         if (monCount === 0) monMissing++;
+        if ((plannedLoad[t.id] || 0) <= 26 && tDays >= 5) {
+          singleClassPenalty += 380;
+        }
       }
-      return { totalGaps, bigGapPenalty, monMissing };
+      return { totalGaps, bigGapPenalty, totalDays, monMissing, lowEarlyTueFri, singleClassPenalty };
     };
 
     const totalGlobalScore = () => {
@@ -778,11 +818,17 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
         }
       }
       const st = computeTeacherGapMetrics();
-      total += st.monMissing * 5000 + st.bigGapPenalty + st.totalGaps * 45;
+      total +=
+        st.monMissing * 5000 +
+        st.bigGapPenalty +
+        st.singleClassPenalty +
+        st.totalGaps * 130 +
+        st.totalDays * 85 +
+        st.lowEarlyTueFri * 55;
       return total;
     };
 
-    for (let pass = 0; pass < 10; pass++) {
+    for (let pass = 0; pass < 12; pass++) {
       let anyImproved = false;
       for (const c of courses) {
         for (let i = 0; i < windows.length; i++) {

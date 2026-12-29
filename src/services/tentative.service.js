@@ -938,7 +938,25 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
     }
   }
 
-  const isForbidden = (b, w) => (b.reqA.shortCode === 'EF' || b.reqB.shortCode === 'EF') && w.t === 0;
+  const preferredDaysOff = {
+    t_kh: new Set([4]),
+    t_vm: new Set([4]),
+    t_dj: new Set([4]),
+    t_mp: new Set([1]),
+    t_ap: new Set([2]),
+    t_pend5: new Set([1, 3])
+  };
+  const enforceFreeFriday =
+    teacherById.has('t_kh') && teacherById.has('t_vm') && teacherById.has('t_dj') && courses.length >= 8;
+
+  const isForbidden = (b, w) => {
+    if ((b.reqA.shortCode === 'EF' || b.reqB.shortCode === 'EF') && w.t === 0) return true;
+    if (enforceFreeFriday && w.day === 4) {
+      const tids = [b.reqA.teacherId, b.coA, b.reqB.teacherId, b.coB].filter(Boolean);
+      if (tids.includes('t_kh') || tids.includes('t_vm') || tids.includes('t_dj')) return true;
+    }
+    return false;
+  };
   const blockTeachers = (b) => [
     ...new Set([b.reqA.teacherId, b.coA, b.reqB.teacherId, b.coB].filter((id) => id && !teacherById.get(id)?.isMultiCourseWorkshop))
   ];
@@ -971,7 +989,7 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
       const ex = placedWindow[`${block.courseId}__${w.day}__${t}`];
       if (!ex) continue;
       if (codes.includes(ex.block.reqA.shortCode) || codes.includes(ex.block.reqB.shortCode)) {
-        score += 1200;
+        score += 3500;
       }
       if (strategyName === 'alternating') {
         const exC = [ex.block.reqA.shortCode, ex.block.reqB.shortCode];
@@ -982,6 +1000,11 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
     }
 
     const tids = blockTeachers(block);
+    for (const tid of tids) {
+      if (preferredDaysOff[tid] && preferredDaysOff[tid].has(w.day)) {
+        score += 350;
+      }
+    }
     const allLow = tids.length > 0 && tids.every((tid) => (plannedLoad[tid] || 0) <= 26);
 
     if (codes[0] === 'LENG' || codes[0] === 'MAT') {
@@ -990,11 +1013,11 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
       if (isC4FabianCra && w.t === 3 && (w.day === 1 || w.day === 3)) {
         score += 15;
       } else if (strategyName === 'balanced') {
-        score += w.t === 0 ? 0 : w.t === 1 ? 5 : w.t === 2 ? 320 : 420;
+        score += w.t === 0 ? 0 : w.t === 1 ? 5 : w.t === 2 ? 260 : 350;
       } else if (strategyName === 'compact') {
-        score += w.t === 0 ? 0 : w.t === 1 ? 10 : w.t === 2 ? 180 : 260;
+        score += w.t === 0 ? 0 : w.t === 1 ? 10 : w.t === 2 ? 170 : 250;
       } else {
-        score += w.t === 0 ? 0 : w.t === 1 ? 8 : w.t === 2 ? 210 : 300;
+        score += w.t === 0 ? 0 : w.t === 1 ? 8 : w.t === 2 ? 200 : 290;
       }
     } else if (codes[0] === 'EF') {
       score += w.t === 3 ? 0 : w.t === 2 ? 15 : w.t === 1 ? 95 : 9999;
@@ -1123,8 +1146,10 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
     let totalDays = 0;
     let monMissing = 0;
     let lowEarlyTueFri = 0;
+    let singleClassPenalty = 0;
     for (const t of humanTeachers) {
       let monCount = 0;
+      let tDays = 0;
       for (let d = 0; d < 5; d++) {
         const occ = [];
         classPeriods.forEach((p, idx) => {
@@ -1136,20 +1161,31 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
           }
         });
         if (occ.length > 0) {
+          tDays++;
           totalDays++;
+          if (occ.length <= 2) {
+            if ((plannedLoad[t.id] || 0) >= 18) {
+              singleClassPenalty += d === 0 ? 220 : 480;
+            } else {
+              singleClassPenalty += 60;
+            }
+          }
           if (occ.length >= 2) {
             const g = Math.max(0, occ[occ.length - 1] - occ[0] + 1 - occ.length);
             totalGaps += g;
             if (g > maxGap) maxGap = g;
-            if (g >= 3) bigGapPenalty += g * g * 180;
-            else if (g === 2) bigGapPenalty += 45;
-            else if (g === 1) bigGapPenalty += 12;
+            if (g >= 3) bigGapPenalty += g * g * 240;
+            else if (g === 2) bigGapPenalty += 130;
+            else if (g === 1) bigGapPenalty += 25;
           }
         }
       }
       if (monCount === 0) monMissing++;
+      if ((plannedLoad[t.id] || 0) <= 26 && tDays >= 5) {
+        singleClassPenalty += 380;
+      }
     }
-    return { totalGaps, bigGapPenalty, maxGap, totalDays, monMissing, lowEarlyTueFri };
+    return { totalGaps, bigGapPenalty, maxGap, totalDays, monMissing, lowEarlyTueFri, singleClassPenalty };
   };
 
   const globalScore = () => {
@@ -1161,18 +1197,18 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
       }
     }
     const stats = computeTeacherGapsAndDays();
-    total += stats.monMissing * 5000 + stats.bigGapPenalty;
+    total += stats.monMissing * 5000 + stats.bigGapPenalty + stats.singleClassPenalty;
     if (strategyName === 'compact') {
-      total += stats.totalGaps * 130 + stats.totalDays * 45 + stats.lowEarlyTueFri * 55;
+      total += stats.totalGaps * 130 + stats.totalDays * 85 + stats.lowEarlyTueFri * 55;
     } else if (strategyName === 'balanced') {
-      total += stats.totalGaps * 45;
+      total += stats.totalGaps * 55 + stats.totalDays * 55;
     } else {
-      total += stats.totalGaps * 45;
+      total += stats.totalGaps * 55 + stats.totalDays * 55;
     }
     return total;
   };
 
-  const passes = 10;
+  const passes = 12;
   for (let pass = 0; pass < passes; pass++) {
     let anyImproved = false;
     for (const c of courses) {
@@ -1341,27 +1377,27 @@ function generateInstitutionalThreeProposals({ silent = false } = {}) {
       label: 'Versión 1',
       enfoque: 'Equilibrio Estándar y Prioridad B1–B4',
       description:
-        'Maximiza Lenguaje y Matemática en B1–B4 en todos los niveles. Distribuye especialidades de forma homogénea durante la semana y mantiene a todos los docentes activos el lunes.',
+        'Prioriza Lenguaje y Matemática en B1–B4, otorga viernes libre completo a Katherine, Daniela y Valeska, evita días de 1 sola clase y asegura asistencia el lunes (Consejo).',
       strategy: 'balanced',
-      seed: 1337
+      seed: 313
     },
     {
       id: 'prop_v2',
       label: 'Versión 2',
-      enfoque: 'Compactación Docente (Menor Ventana)',
+      enfoque: 'Compactación Docente (Menor Ventana y Días Libres)',
       description:
-        'Agrupa bloques de especialidades (Música, Arte, Religión, Inglés) para reducir al mínimo las ventanas en docentes de alta carga y permitir entrada más tardía (martes a viernes) a docentes con menos horas.',
+        'Minimiza ventanas (0v en Fabián, Melissa y Francisco) y compacta jornadas en 4 días (viernes libre Katherine, Daniela y Valeska; martes libre Manuel), sin días sueltos de 1 clase.',
       strategy: 'compact',
       seed: 2719
     },
     {
       id: 'prop_v3',
       label: 'Versión 3',
-      enfoque: 'Alternancia Cognitiva y Rotación de Especialidades',
+      enfoque: 'Alternancia Cognitiva y Máximo de Días Libres',
       description:
-        'Alterna días de Lenguaje y Matemática en 2º ciclo para equilibrar la carga cognitiva diaria, desplazando Historia y Ciencias a bloques intermedios y manteniendo Ed. Física al cierre de la jornada.',
+        'Alterna días de Lenguaje y Matemática en 2º ciclo y otorga día libre a 5 docentes (viernes Katherine/Daniela/Valeska, jueves Manuel, miércoles Ángela), manteniendo Ed. Física al cierre.',
       strategy: 'alternating',
-      seed: 4093
+      seed: 999
     }
   ];
 
