@@ -520,16 +520,18 @@ function initEventListeners() {
           state = nextState;
           try {
             const stratMap = {
-              proposal_v1: { strategy: 'balanced', seed: 313 },
-              proposal_v2: { strategy: 'compact', seed: 2719 },
-              proposal_v3: { strategy: 'alternating', seed: 999 }
+              proposal_v1: { strategy: 'balanced', seed: 2719, vmFreeFri: false },
+              proposal_v2: { strategy: 'compact', seed: 101, vmFreeFri: true },
+              proposal_v3: { strategy: 'alternating', seed: 5557, vmFreeFri: true }
             };
             const cfg = stratMap[mode];
             const itemsForProp = (nextState.requirements || []).map((r) => ({
               ...r,
               preferredPeriodIds: Array.isArray(r.preferredPeriodIds) ? [...r.preferredPeriodIds] : null
             }));
-            const solved = solveInstitutionalProposalVariant(itemsForProp, cfg.strategy, cfg.seed);
+            const solved = solveInstitutionalProposalVariant(itemsForProp, cfg.strategy, cfg.seed, {
+              vmFreeFri: cfg.vmFreeFri
+            });
             nextState.assignments = solved.assignments || {};
           } finally {
             state = prevStateRef;

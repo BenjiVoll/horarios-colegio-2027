@@ -29,7 +29,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       maxHours: 21,
       otherLectivasHours: 0,
       sepHours: 0,
-      contractChrono: 38,
+      contractChrono: 27,
       pieInfo: 'PIE',
       sepDetail: '21h aula en 1º Básico: Lenguaje (8h), Matemática (6h), Cs. Naturales (3h), Historia (3h), Orientación (1h).',
       nonTeachingDetail: stdNonTeaching,
@@ -43,7 +43,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       maxHours: 29,
       otherLectivasHours: 0,
       sepHours: 0,
-      contractChrono: 38,
+      contractChrono: 37,
       pieInfo: 'PIE',
       sepDetail: '29h aula: Lenguaje 2º (8h), Matemática 2º (6h), Historia 2º (3h), Cs. Naturales 2º (3h), Orientación 2º (1h), Cs. Naturales 6º (4h) y 7º (4h).',
       nonTeachingDetail: stdNonTeaching,
@@ -54,12 +54,12 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       initials: 'DJ',
       name: 'DANIELA JEREZ',
       specialty: 'JEFATURA 3º AÑO — Ed. Básica',
-      maxHours: 21,
+      maxHours: 25,
       otherLectivasHours: 0,
       sepHours: 0,
-      contractChrono: 38,
+      contractChrono: 32,
       pieInfo: 'PIE',
-      sepDetail: '21h aula en 3º Básico: Lenguaje (8h), Matemática (6h), Historia (3h), Cs. Naturales (3h), Orientación (1h).',
+      sepDetail: '25h aula: Lenguaje 3º (8h), Matemática 3º (6h), Historia 3º (3h), Cs. Naturales 3º (3h), Orientación 3º (1h), Historia 5º (4h).',
       nonTeachingDetail: stdNonTeaching,
       color: '#0891b2'
     },
@@ -68,12 +68,12 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       initials: 'AC',
       name: 'ARIEL CÁRDENAS',
       specialty: 'JEFATURA 4º AÑO — Ed. Básica / Artes Visuales',
-      maxHours: 33,
+      maxHours: 31,
       otherLectivasHours: 0,
       sepHours: 0,
-      contractChrono: 44,
+      contractChrono: 39,
       pieInfo: 'PIE',
-      sepDetail: '33h totales: 29h aula (Lenguaje 4º 8h, Historia 4º 3h, Cs. Naturales 4º 3h, Orientación 4º 1h, Artes 1º–7º 14h) + 4h taller (Mar y Jue 11:55).',
+      sepDetail: '31h totales: 27h aula (Lenguaje 4º 8h, Historia 4º 3h, Cs. Naturales 4º 3h, Orientación 4º 1h, Artes 1º–5º y 7º 12h) + 4h taller (Mar y Jue 11:55).',
       nonTeachingDetail: stdNonTeaching,
       color: '#16a34a'
     },
@@ -85,7 +85,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       maxHours: 31,
       otherLectivasHours: 0,
       sepHours: 0,
-      contractChrono: 44,
+      contractChrono: 39,
       pieInfo: 'PIE',
       sepDetail: '31h totales: 29h aula (Matemática 4º 6h, Matemática 5º 6h, Orientación 5º 1h, Religión 1º–8º 16h) + 2h taller (Jue 14:10).',
       nonTeachingDetail: stdNonTeaching,
@@ -96,12 +96,12 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       initials: 'MP',
       name: 'MANUEL PARRA',
       specialty: 'JEFATURA 6º AÑO — Matemática / Cs. Naturales',
-      maxHours: 23,
+      maxHours: 29,
       otherLectivasHours: 0,
       sepHours: 0,
-      contractChrono: 38,
+      contractChrono: 37,
       pieInfo: 'PIE',
-      sepDetail: '23h aula: Matemática 6º (6h), 7º (6h) y 8º (6h), Cs. Naturales 5º (4h), Orientación 6º (1h).',
+      sepDetail: '29h aula: Matemática 6º (6h), 7º (6h) y 8º (6h), Lenguaje 6º (6h), Cs. Naturales 5º (4h), Orientación 6º (1h).',
       nonTeachingDetail: stdNonTeaching,
       color: '#0284c7'
     },
@@ -115,7 +115,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       sepHours: 0,
       contractChrono: 44,
       pieInfo: 'PIE / CRA',
-      sepDetail: '36h totales: 31h aula (Lenguaje 6º–8º 18h, Historia 6º–8º 12h, Orientación 7º 1h) + 5h apoyo CRA coincidentes con Lenguaje 4º Básico.',
+      sepDetail: '36h totales: 31h aula (Lenguaje 5º, 7º y 8º 18h, Historia 6º–8º 12h, Orientación 7º 1h) + 5h apoyo CRA coincidentes con Lenguaje 4º Básico.',
       nonTeachingDetail: stdNonTeaching,
       color: '#dc2626'
     },
@@ -124,12 +124,12 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       initials: 'TC',
       name: 'TAMARA CAMUS',
       specialty: 'JEFATURA 8º AÑO — Tecnología / Artes / Cs. Naturales / CRA',
-      maxHours: 24,
+      maxHours: 26,
       otherLectivasHours: 0,
       sepHours: 0,
-      contractChrono: 38,
+      contractChrono: 29,
       pieInfo: 'PIE / CRA',
-      sepDetail: '24h totales: 15h aula (Cs. Naturales 8º 4h, Artes 8º 2h, Orientación 8º 1h, Tecnología 1º–8º 8h) + 4h taller (Mar y Jue 11:55) + 5h apoyo CRA coincidentes con Matemática 4º Básico.',
+      sepDetail: '26h totales: 17h aula (Cs. Naturales 8º 4h, Artes 6º y 8º 4h, Orientación 8º 1h, Tecnología 1º–8º 8h) + 4h taller (Mar y Jue 11:55) + 5h apoyo CRA coincidentes con Matemática 4º Básico.',
       nonTeachingDetail: stdNonTeaching,
       color: '#ea580c'
     },
@@ -141,7 +141,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       maxHours: 26,
       otherLectivasHours: 0,
       sepHours: 0,
-      contractChrono: 38,
+      contractChrono: 32,
       pieInfo: '',
       sepDetail: '26h totales: 24h aula (Ed. Física 1º–4º 16h, 5º–8º 8h; con co-docencia DANI SEP 1º–7º) + 2h taller (Mar 14:10).',
       nonTeachingDetail: stdNonTeaching,
@@ -169,7 +169,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       maxHours: 20,
       otherLectivasHours: 2,
       sepHours: 0,
-      contractChrono: 32,
+      contractChrono: 28,
       pieInfo: '',
       sepDetail: '22h totales (20h en horario escolar): 16h aula Música 1º–8º (2h por curso) + 4h taller 1º ciclo (Mar y Jue 11:55) + 2h taller fuera de horario (Lun y Mar).',
       nonTeachingDetail: stdNonTeaching,
@@ -183,25 +183,11 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       maxHours: 26,
       otherLectivasHours: 2,
       sepHours: 0,
-      contractChrono: 38,
+      contractChrono: 34,
       pieInfo: '',
       sepDetail: '28h totales (26h en básica + 2h Kínder): 8h Inglés 1º–4º (2h/curso) + 16h Inglés 5º–8º (4h/curso) + 2h taller (Jue 14:10) + 2h Inglés Kínder.',
       nonTeachingDetail: stdNonTeaching,
       color: '#7c3aed'
-    },
-    {
-      id: 't_pend5',
-      initials: 'P5',
-      name: 'POR ASIGNAR (5º LENG/HIST)',
-      specialty: 'POR DEFINIR — Lenguaje e Historia 5º Básico',
-      maxHours: 10,
-      otherLectivasHours: 0,
-      sepHours: 0,
-      contractChrono: 15,
-      pieInfo: 'Pendiente',
-      sepDetail: 'Horas pendientes por asignar en 5º Básico: Lenguaje (6h) e Historia (4h).',
-      nonTeachingDetail: stdNonTeaching,
-      color: '#6366f1'
     },
     {
       id: 't_taller',
@@ -293,10 +279,10 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p5', 'p6'] }
     ],
     c5: [
-      { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_pend5', hoursPerWeek: 6 },
+      { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ff', hoursPerWeek: 6 },
       { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 4 },
       { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_ps', hoursPerWeek: 6 },
-      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_pend5', hoursPerWeek: 4 },
+      { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_dj', hoursPerWeek: 4 },
       { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_mp', hoursPerWeek: 4 },
       { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
       { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_ac', hoursPerWeek: 2 },
@@ -308,13 +294,13 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       { shortCode: 'TR', subject: 'TALLER ROTATIVO', teacherId: 't_taller', coTeacherId: 't_ps', hoursPerWeek: 2, fixedDayIndex: 3, preferredPeriodIds: ['p7', 'p8'] }
     ],
     c6: [
-      { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_ff', hoursPerWeek: 6 },
+      { shortCode: 'LENG', subject: 'LENGUAJE Y COMUNICACIÓN', teacherId: 't_mp', hoursPerWeek: 6 },
       { shortCode: 'ING', subject: 'INGLÉS', teacherId: 't_ap', hoursPerWeek: 4 },
       { shortCode: 'MAT', subject: 'MATEMÁTICA', teacherId: 't_mp', hoursPerWeek: 6 },
       { shortCode: 'HIST', subject: 'HISTORIA, GEO. Y CS. SOCIALES', teacherId: 't_ff', hoursPerWeek: 4 },
       { shortCode: 'CN', subject: 'CIENCIAS NATURALES', teacherId: 't_ml', hoursPerWeek: 4 },
       { shortCode: 'TEC', subject: 'TECNOLOGÍA', teacherId: 't_tc', hoursPerWeek: 1 },
-      { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_ac', hoursPerWeek: 2 },
+      { shortCode: 'ART', subject: 'ARTES VISUALES', teacherId: 't_tc', hoursPerWeek: 2 },
       { shortCode: 'MUS', subject: 'MÚSICA', teacherId: 't_vm', hoursPerWeek: 2 },
       { shortCode: 'EF', subject: 'EDUCACIÓN FÍSICA', teacherId: 't_fa', coTeacherId: 't_dani', hoursPerWeek: 2 },
       { shortCode: 'REL', subject: 'RELIGIÓN', teacherId: 't_ps', hoursPerWeek: 2 },
@@ -452,7 +438,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
         }
       }
 
-      const orderPriority = ['HIST', 'TEC', 'CN', 'ORI'];
+      const orderPriority = ['HIST', 'CN', 'ORI', 'TEC'];
       singles.sort((a, b) => orderPriority.indexOf(a.req.shortCode) - orderPriority.indexOf(b.req.shortCode));
       for (let i = 0; i + 1 < singles.length; i += 2) {
         blocks.push({
@@ -561,12 +547,10 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
     }
 
     const preferredDaysOff = {
-      t_kh: new Set([4]),
-      t_vm: new Set([4]),
-      t_dj: new Set([4]),
-      t_mp: new Set([1]),
-      t_ap: new Set([2]),
-      t_pend5: new Set([1, 3])
+      t_kh: new Set([1]),
+      t_tc: new Set([4]),
+      t_vm: new Set([2]),
+      t_ap: new Set([3])
     };
 
     const isWindowForbiddenForBlock = (block, w) => {
@@ -574,9 +558,30 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       if (block.reqA.shortCode === 'EF' || block.reqB.shortCode === 'EF') {
         if (w.t === 0) return true;
       }
-      // Día libre completo el viernes para docentes de <= 21h en ciclo básico / música (evita venir por 1 sola clase)
       const tids = [block.reqA.teacherId, block.coA, block.reqB.teacherId, block.coB].filter(Boolean);
-      if (w.day === 4 && (tids.includes('t_kh') || tids.includes('t_vm') || tids.includes('t_dj'))) {
+      // Martes libre completo para Katherine (como en 2027-1B)
+      if (w.day === 1 && tids.includes('t_kh')) {
+        return true;
+      }
+      // Viernes libre completo para Tamara (lunes reforzado)
+      if (w.day === 4 && tids.includes('t_tc')) {
+        return true;
+      }
+      // Miércoles libre completo para Valeska (clases reubicadas a lunes y resto de la semana)
+      if (w.day === 2 && tids.includes('t_vm')) {
+        return true;
+      }
+      // 4º Básico: Matemática siempre en primeros 4 bloques (B1-B4)
+      if (block.courseId === 'c4' && block.reqA.shortCode === 'MAT' && w.t >= 2) {
+        return true;
+      }
+      // 4º Básico: Lenguaje (sin co-docencia completa de Fabián CRA) siempre en B1-B4 (priorizando B1-B2 para Ariel)
+      if (
+        block.courseId === 'c4' &&
+        block.reqA.shortCode === 'LENG' &&
+        !(block.coA === 't_ff' && block.coB === 't_ff') &&
+        w.t >= 2
+      ) {
         return true;
       }
       return false;
@@ -594,12 +599,20 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
       }
     }
 
-    // Ordenar bloques más restrictivos primero (docentes con más carga y EF con restricción horaria)
+    // Ordenar bloques más restrictivos primero (docentes con más carga, EF, Tamara y Valeska con días libres fijos)
     unplaced.sort((a, b) => {
-      const aEF = a.reqA.shortCode === 'EF' ? 5 : 0;
-      const bEF = b.reqA.shortCode === 'EF' ? 5 : 0;
-      const aMax = Math.max(...blockTeachers(a).map((id) => plannedLoad[id] || 0)) + aEF;
-      const bMax = Math.max(...blockTeachers(b).map((id) => plannedLoad[id] || 0)) + bEF;
+      const aT = blockTeachers(a);
+      const bT = blockTeachers(b);
+      const aMax =
+        Math.max(0, ...aT.map((id) => plannedLoad[id] || 0)) +
+        (a.reqA.shortCode === 'EF' ? 5 : 0) +
+        (aT.includes('t_tc') ? 5 : 0) +
+        (aT.includes('t_vm') ? 4 : 0);
+      const bMax =
+        Math.max(0, ...bT.map((id) => plannedLoad[id] || 0)) +
+        (b.reqA.shortCode === 'EF' ? 5 : 0) +
+        (bT.includes('t_tc') ? 5 : 0) +
+        (bT.includes('t_vm') ? 4 : 0);
       return bMax - aMax;
     });
 
@@ -613,7 +626,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
         const ex = placedWindow[`${block.courseId}__${w.day}__${t}`];
         if (!ex) continue;
         if (codes.includes(ex.block.reqA.shortCode) || codes.includes(ex.block.reqB.shortCode)) {
-          score += 3500;
+          score += 6000;
         }
       }
 
@@ -624,28 +637,23 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
         }
       }
 
-      // Priorizar LENG y MAT en primeros 4 bloques (tramo 0 y 1)
-      if (codes[0] === 'LENG' || codes[0] === 'MAT') {
-        const isC4FabianCra = block.courseId === 'c4' && codes[0] === 'LENG' && (block.coA === 't_ff' || block.coB === 't_ff');
-        if (isC4FabianCra && w.t === 3 && (w.day === 1 || w.day === 3)) {
-          score += 15;
-        } else {
-          score += w.t === 0 ? 0 : w.t === 1 ? 10 : w.t === 2 ? 170 : 250;
-        }
+      // 4º Básico: priorizar Lenguaje (Ariel) en primeras horas (B1-B2) y Matemática en B1-B4 (B3-B4 ayuda a entrada más tarde de Tamara)
+      if (block.courseId === 'c4' && codes[0] === 'LENG') {
+        score += w.t === 0 ? 0 : w.t === 1 ? 60 : w.t === 2 ? 750 : 850;
+      } else if (block.courseId === 'c4' && codes[0] === 'MAT') {
+        score += w.t === 1 ? 0 : w.t === 0 ? 15 : 9999;
+      } else if (codes[0] === 'LENG' || codes[0] === 'MAT') {
+        // Priorizar LENG y MAT en primeros 4 bloques (tramo 0 y 1)
+        score += w.t === 0 ? 0 : w.t === 1 ? 5 : w.t === 2 ? 260 : 350;
       } else if (codes[0] === 'EF') {
         // EF de abajo hacia arriba (t3 -> t2 -> t1), nunca t0
-        score += w.t === 3 ? 0 : w.t === 2 ? 15 : w.t === 1 ? 95 : 9999;
+        score += w.t === 3 ? 0 : w.t === 2 ? 25 : w.t === 1 ? 140 : 9999;
       } else {
-        // Docentes de <= 26h llenar de abajo hacia arriba (entrada más tarde Mar-Vie); >= 29h neutral
+        // Docentes con pocas horas (<= 26h): llenar de abajo hacia arriba para entrar más tarde
+        // Docentes con más horas (>= 29h): neutral (sin priorizar bloques de clase o planificación)
         const allLow = tids.length > 0 && tids.every((tid) => (plannedLoad[tid] || 0) <= 26);
         if (allLow) {
-          if (w.day >= 1) {
-            score += w.t === 3 ? 0 : w.t === 2 ? 6 : w.t === 1 ? 55 : 220;
-          } else {
-            score += w.t === 3 ? 0 : w.t === 2 ? 8 : w.t === 1 ? 50 : 160;
-          }
-        } else {
-          score += w.t === 2 ? 4 : w.t === 3 ? 6 : w.t === 1 ? 15 : 30;
+          score += w.t === 3 ? 0 : w.t === 2 ? 8 : w.t === 1 ? 75 : 280;
         }
       }
       return score;
@@ -761,14 +769,22 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
     // 3. Pulido intra-curso para optimizar reglas pedagógicas, evitar ventanas grandes y asegurar asistencia el lunes (Consejo de Profesores)
     const classPeriods = periods.filter((p) => p.type !== 'break');
     const humanTeachers = teachers.filter((t) => !t.isMultiCourseWorkshop);
+    const lowBottomUpIds = new Set(['t_vm', 't_tc', 't_ap', 't_fa', 't_dani']);
 
     const computeTeacherGapMetrics = () => {
       let totalGaps = 0;
       let bigGapPenalty = 0;
       let totalDays = 0;
       let monMissing = 0;
-      let lowEarlyTueFri = 0;
+      let lowEarly = 0;
       let singleClassPenalty = 0;
+      let c4LateBlocks = 0;
+      for (const w of windows) {
+        const o = placedWindow[`c4__${w.day}__${w.t}`];
+        if (o && o.block.reqA.shortCode === 'LENG' && w.t >= 2) c4LateBlocks++;
+      }
+      const c4LateExcess = c4LateBlocks > 1 ? (c4LateBlocks - 1) * 1800 : 0;
+
       for (const t of humanTeachers) {
         let monCount = 0;
         let tDays = 0;
@@ -779,7 +795,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
             if ((busyMap.get(`${t.id}__${d}__${p.id}`) || []).length > 0) {
               occ.push(idx);
               if (d === 0) monCount++;
-              if (d >= 1 && idx <= 1 && (plannedLoad[t.id] || 0) <= 26) lowEarlyTueFri++;
+              if (idx <= 1 && lowBottomUpIds.has(t.id)) lowEarly++;
             }
           });
           if (occ.length > 0) {
@@ -795,7 +811,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
             if (occ.length >= 2) {
               const g = Math.max(0, occ[occ.length - 1] - occ[0] + 1 - occ.length);
               totalGaps += g;
-              if (g >= 3) bigGapPenalty += g * g * 240;
+              if (g >= 3) bigGapPenalty += g * g * 350;
               else if (g === 2) bigGapPenalty += 130;
               else if (g === 1) bigGapPenalty += 25;
             }
@@ -806,7 +822,7 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
           singleClassPenalty += 380;
         }
       }
-      return { totalGaps, bigGapPenalty, totalDays, monMissing, lowEarlyTueFri, singleClassPenalty };
+      return { totalGaps, bigGapPenalty, totalDays, monMissing, lowEarly, singleClassPenalty, c4LateExcess };
     };
 
     const totalGlobalScore = () => {
@@ -822,13 +838,14 @@ function getInstitutionalBaseData(includeScheduleAssignments = true, includeOffi
         st.monMissing * 5000 +
         st.bigGapPenalty +
         st.singleClassPenalty +
-        st.totalGaps * 130 +
-        st.totalDays * 85 +
-        st.lowEarlyTueFri * 55;
+        st.lowEarly * 110 +
+        st.c4LateExcess +
+        st.totalGaps * 70 +
+        st.totalDays * 55;
       return total;
     };
 
-    for (let pass = 0; pass < 12; pass++) {
+    for (let pass = 0; pass < 16; pass++) {
       let anyImproved = false;
       for (const c of courses) {
         for (let i = 0; i < windows.length; i++) {

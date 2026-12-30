@@ -1886,7 +1886,7 @@ function autoScheduleAllCourses(notify = true) {
           }
           if (rem === 1) singles.push({ req: r, co: takeCo() });
         }
-        const orderPriority = ['HIST', 'TEC', 'CN', 'ORI', 'MUS'];
+        const orderPriority = ['HIST', 'CN', 'ORI', 'TEC', 'MUS'];
         singles.sort((a, b) => orderPriority.indexOf(a.req.shortCode) - orderPriority.indexOf(b.req.shortCode));
         const pushSinglePair = (sA, sB) => {
           blocks.push({
@@ -2021,18 +2021,46 @@ function autoScheduleAllCourses(notify = true) {
       }
 
       if (fixedOk) {
-        const maxLoad0 = (b) =>
-          Math.max(
-            ...[b.reqA.teacherId, b.coA, b.reqB.teacherId, b.coB]
-              .filter(Boolean)
-              .map((id) => plannedByT0[id] || 0)
+        const maxLoad0 = (b) => {
+          const tids = [b.reqA.teacherId, b.coA, b.reqB.teacherId, b.coB].filter(Boolean);
+          return (
+            Math.max(0, ...tids.map((id) => plannedByT0[id] || 0)) +
+            (b.reqA.shortCode === 'EF' ? 5 : 0) +
+            (tids.includes('t_tc') ? 5 : 0) +
+            (tids.includes('t_vm') ? 4 : 0)
           );
+        };
         unplaced0.sort((a, b) => maxLoad0(b) - maxLoad0(a));
 
+        const enforceInstitutionalRules0 =
+          teacherById0.has('t_kh') &&
+          teacherById0.has('t_dj') &&
+          teacherById0.has('t_tc') &&
+          teacherById0.has('t_vm') &&
+          state.courses.length >= 8;
         let relaxEfT0 = false;
         const isWindowForbidden0 = (block, w) => {
           if (!relaxEfT0 && w.t === 0 && (block.reqA.shortCode === 'EF' || block.reqB.shortCode === 'EF')) {
             return true;
+          }
+          if (!relaxEfT0 && enforceInstitutionalRules0) {
+            const tids = [block.reqA.teacherId, block.coA, block.reqB.teacherId, block.coB].filter(Boolean);
+            // Martes libre completo: Katherine (conserva su día libre de 2027-1B)
+            if (w.day === 1 && tids.includes('t_kh')) return true;
+            // Viernes libre completo: Tamara
+            if (w.day === 4 && tids.includes('t_tc')) return true;
+            // Miércoles libre completo: Valeska
+            if (w.day === 2 && tids.includes('t_vm')) return true;
+            // 4º Básico: Matemática siempre en B1-B4; Lenguaje sin co-docencia completa de Fabián siempre en B1-B4
+            if (block.courseId === 'c4' && block.reqA.shortCode === 'MAT' && w.t >= 2) return true;
+            if (
+              block.courseId === 'c4' &&
+              block.reqA.shortCode === 'LENG' &&
+              !(block.coA === 't_ff' && block.coB === 't_ff') &&
+              w.t >= 2
+            ) {
+              return true;
+            }
           }
           return false;
         };
@@ -2043,34 +2071,29 @@ function autoScheduleAllCourses(notify = true) {
           for (let t = 0; t < 4; t++) {
             if (t === w.t) continue;
             const ex = placedW0[`${block.courseId}__${w.day}__${t}`];
-            if (ex && (codes.includes(ex.block.reqA.shortCode) || codes.includes(ex.block.reqB.shortCode))) sc += 1200;
+            if (ex && (codes.includes(ex.block.reqA.shortCode) || codes.includes(ex.block.reqB.shortCode))) sc += 6000;
           }
-          if (codes[0] === 'LENG' || codes[0] === 'MAT') {
-            const allowC4PartialCo =
-              block.courseId === 'c4' &&
-              codes[0] === 'LENG' &&
-              (w.day === 1 || w.day === 3) &&
-              w.t === 3 &&
-              [block.coA, block.coB].some((cid) => cid && (plannedByT0[cid] || 0) >= 34);
-            if (allowC4PartialCo) {
-              sc += 15;
-            } else {
-              sc += w.t === 0 ? 0 : w.t === 1 ? 6 : w.t === 2 ? 220 : 320;
-            }
+          if (block.courseId === 'c4' && codes[0] === 'LENG') {
+            // 4º Básico Lenguaje (Ariel): priorizar primeras horas (B1-B2)
+            sc += w.t === 0 ? 0 : w.t === 1 ? 60 : w.t === 2 ? 750 : 850;
+          } else if (block.courseId === 'c4' && codes[0] === 'MAT') {
+            // 4º Básico Matemática (Pedro + Tamara): B1-B4 con preferencia B3-B4 para entrada más tarde de Tamara
+            sc += w.t === 1 ? 0 : w.t === 0 ? 15 : 9999;
+          } else if (codes[0] === 'LENG' || codes[0] === 'MAT') {
+            sc += w.t === 0 ? 0 : w.t === 1 ? 5 : w.t === 2 ? 260 : 350;
           } else if (codes[0] === 'EF' || codes[1] === 'EF') {
-            sc += w.t === 3 ? 0 : w.t === 2 ? 15 : w.t === 1 ? 90 : 9999;
+            // EF de abajo hacia arriba (B7-B8 -> B5-B6 -> B3-B4), nunca B1-B2
+            sc += w.t === 3 ? 0 : w.t === 2 ? 25 : w.t === 1 ? 140 : 9999;
           } else {
             const blockLoads = [block.reqA.teacherId, block.coA, block.reqB.teacherId, block.coB]
               .filter((tid) => tid && !teacherById0.get(tid)?.isMultiCourseWorkshop)
               .map((tid) => plannedByT0[tid] || 0);
-            const maxTLoad = blockLoads.length > 0 ? Math.max(...blockLoads) : 0;
-            if (maxTLoad <= 26) {
-              sc += w.t === 3 ? 0 : w.t === 2 ? 8 : w.t === 1 ? 50 : 160;
-            } else if (maxTLoad >= 29) {
-              sc += w.t === 2 ? 4 : w.t === 3 ? 6 : w.t === 1 ? 15 : 30;
-            } else {
-              sc += w.t === 3 ? 4 : w.t === 2 ? 6 : w.t === 1 ? 25 : 60;
+            const allLow = blockLoads.length > 0 && blockLoads.every((ld) => ld <= 26);
+            if (allLow) {
+              // Docentes con pocas horas (<= 26h): llenar de abajo hacia arriba para entrar más tarde
+              sc += w.t === 3 ? 0 : w.t === 2 ? 8 : w.t === 1 ? 75 : 280;
             }
+            // Docentes con más horas (>= 29h): neutral (sin priorizar bloques de clase o planificación)
           }
           return sc;
         };
@@ -2109,7 +2132,7 @@ function autoScheduleAllCourses(notify = true) {
           if (!tryDirect0(b)) q0.push(b);
         }
 
-        let seed0 = 77;
+        let seed0 = 2719;
         const rand0 = (n) => {
           seed0 = (seed0 * 1664525 + 1013904223) >>> 0;
           return seed0 % n;
@@ -2121,7 +2144,7 @@ function autoScheduleAllCourses(notify = true) {
           relaxEfT0 = allowRelax;
           let iter0 = 0;
 
-          while (q0.length > 0 && iter0 < 25000) {
+          while (q0.length > 0 && iter0 < 35000) {
             iter0++;
             const block = q0.shift();
             if (tryDirect0(block)) continue;
@@ -2155,7 +2178,7 @@ function autoScheduleAllCourses(notify = true) {
                 const evict = (occ ? 1 : 0) + cw.size;
                 const bKey = `${block.courseId}:${block.reqA.shortCode}+${block.reqB.shortCode}`;
                 const tUntil = tabu0.get(`${bKey}__${w.day}__${w.t}`) || 0;
-                const cost = evict * 14 + prefScore0(block, w) / 40 + (tUntil > iter0 ? 120 : 0) + rand0(5);
+                const cost = evict * 14 + prefScore0(block, w) / 45 + (tUntil > iter0 ? 140 : 0) + rand0(5);
                 if (cost < bestCost) {
                   bestCost = cost;
                   bestPick = { w, sw, occ, cw };
@@ -2169,13 +2192,13 @@ function autoScheduleAllCourses(notify = true) {
             const { w, sw, occ, cw } = bestPick;
             if (occ) {
               const eb = clearW0(block.courseId, w);
-              tabu0.set(`${eb.courseId}:${eb.reqA.shortCode}+${eb.reqB.shortCode}__${w.day}__${w.t}`, iter0 + 16);
+              tabu0.set(`${eb.courseId}:${eb.reqA.shortCode}+${eb.reqB.shortCode}__${w.day}__${w.t}`, iter0 + 18);
               q0.push(eb);
             }
             for (const [, oocc] of cw) {
               const eb = clearW0(oocc.block.courseId, oocc.w);
               if (eb) {
-                tabu0.set(`${eb.courseId}:${eb.reqA.shortCode}+${eb.reqB.shortCode}__${w.day}__${w.t}`, iter0 + 16);
+                tabu0.set(`${eb.courseId}:${eb.reqA.shortCode}+${eb.reqB.shortCode}__${w.day}__${w.t}`, iter0 + 18);
                 q0.push(eb);
               }
             }
@@ -2185,6 +2208,7 @@ function autoScheduleAllCourses(notify = true) {
 
         if (q0.length === 0) {
           const emptyPen0 = (w) => (w.t === 0 ? 180 : w.t === 1 ? 140 : w.t === 2 ? 45 : 0);
+          const lowBottomUpIds0 = new Set(['t_vm', 't_tc', 't_ap', 't_fa', 't_dani']);
           const totalCourseSc0 = (cid) =>
             windows0.reduce((acc, w) => {
               const occ = placedW0[`${cid}__${w.day}__${w.t}`];
@@ -2211,6 +2235,13 @@ function autoScheduleAllCourses(notify = true) {
           };
           const teacherGapPen0 = () => {
             let pen = 0;
+            let c4LateBlocks = 0;
+            for (const w of windows0) {
+              const o = placedW0[`c4__${w.day}__${w.t}`];
+              if (o && o.block.reqA.shortCode === 'LENG' && w.t >= 2) c4LateBlocks++;
+            }
+            if (c4LateBlocks > 1) pen += (c4LateBlocks - 1) * 1800;
+
             for (const t of state.teachers) {
               if (t.isMultiCourseWorkshop) continue;
               const load = plannedByT0[t.id] || 0;
@@ -2227,6 +2258,7 @@ function autoScheduleAllCourses(notify = true) {
                     if (first === -1) first = idx;
                     last = idx;
                     occCount++;
+                    if (idx <= 1 && lowBottomUpIds0.has(t.id)) pen += 110;
                   }
                   idx++;
                 }
@@ -2238,7 +2270,7 @@ function autoScheduleAllCourses(notify = true) {
                   if (first >= 0 && last > first) {
                     const g = last - first + 1 - occCount;
                     if (g > 0) {
-                      pen += (g >= 3 ? g * g * 240 : g === 2 ? 130 : g === 1 ? 25 : 0) + g * 85;
+                      pen += (g >= 3 ? g * g * 350 : g === 2 ? 130 : g === 1 ? 25 : 0) + g * 130;
                     }
                   }
                 }
@@ -2246,13 +2278,13 @@ function autoScheduleAllCourses(notify = true) {
               if (load > 0 && load <= 26 && workDays >= 5) {
                 pen += 380;
               }
-              pen += workDays * 55;
+              pen += workDays * 85;
             }
             return pen;
           };
           const totalPolishSc0 = (cid) => totalCourseSc0(cid) + mondayAbsencePen0() + teacherGapPen0();
 
-          for (let pass = 0; pass < 8; pass++) {
+          for (let pass = 0; pass < 14; pass++) {
             let anyImp0 = false;
             for (const c of state.courses) {
               for (let i = 0; i < windows0.length; i++) {

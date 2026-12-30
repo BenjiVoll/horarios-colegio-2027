@@ -746,7 +746,8 @@ function buildAutoCurriculumItemsFromRoster(options = {}) {
  * Resuelve una propuesta institucional completa en bloques de 90 min con 0 topones,
  * respetando co-docencia parcial, bloques fijos, disponibilidad y estrategia pedagógica.
  */
-function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
+function solveInstitutionalProposalVariant(items, strategyName, seedInit, options = {}) {
+  const vmFreeFri = Boolean(options && options.vmFreeFri);
   const courses = state.courses || [];
   const teachers = state.teachers || [];
   const periods = state.periods || [];
@@ -941,21 +942,35 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
   }
 
   const preferredDaysOff = {
-    t_kh: new Set([4]),
-    t_vm: new Set([4]),
-    t_dj: new Set([4]),
-    t_mp: new Set([1]),
-    t_ap: new Set([2]),
-    t_pend5: new Set([1, 3])
+    t_kh: new Set([1]),
+    t_tc: new Set([4]),
+    t_vm: vmFreeFri ? new Set([2, 4]) : new Set([2]),
+    t_ap: new Set([3])
   };
-  const enforceFreeFriday =
-    teacherById.has('t_kh') && teacherById.has('t_vm') && teacherById.has('t_dj') && courses.length >= 8;
+  const enforceInstitutionalDaysOff =
+    teacherById.has('t_kh') &&
+    teacherById.has('t_vm') &&
+    teacherById.has('t_dj') &&
+    teacherById.has('t_tc') &&
+    courses.length >= 8;
 
   const isForbidden = (b, w) => {
+    // Regla estricta: Educación Física NUNCA en primeros 2 bloques (tramo 0: p1-p2)
     if ((b.reqA.shortCode === 'EF' || b.reqB.shortCode === 'EF') && w.t === 0) return true;
-    if (enforceFreeFriday && w.day === 4) {
+    if (enforceInstitutionalDaysOff) {
       const tids = [b.reqA.teacherId, b.coA, b.reqB.teacherId, b.coB].filter(Boolean);
-      if (tids.includes('t_kh') || tids.includes('t_vm') || tids.includes('t_dj')) return true;
+      // Martes libre completo: Katherine (conserva su día libre de 2027-1B)
+      if (w.day === 1 && tids.includes('t_kh')) return true;
+      // Viernes libre completo: Tamara (y Valeska si vmFreeFri está activo)
+      if (w.day === 4 && (tids.includes('t_tc') || (vmFreeFri && tids.includes('t_vm')))) return true;
+      // Miércoles libre completo: Valeska (clases trasladadas a lunes y resto de la semana)
+      if (w.day === 2 && tids.includes('t_vm')) return true;
+      // 4º Básico: Matemática siempre en primeros 4 bloques (B1-B4)
+      if (b.courseId === 'c4' && b.reqA.shortCode === 'MAT' && w.t >= 2) return true;
+      // 4º Básico: Lenguaje sin co-docencia completa de Fabián CRA siempre en B1-B4 (priorizando B1-B2 para Ariel)
+      if (b.courseId === 'c4' && b.reqA.shortCode === 'LENG' && !(b.coA === 't_ff' && b.coB === 't_ff') && w.t >= 2) {
+        return true;
+      }
     }
     return false;
   };
@@ -975,10 +990,18 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
   }
 
   unplaced.sort((a, b) => {
+    const aT = blockTeachers(a);
+    const bT = blockTeachers(b);
     const aMax =
-      Math.max(0, ...blockTeachers(a).map((id) => plannedLoad[id] || 0)) + (a.reqA.shortCode === 'EF' ? 5 : 0);
+      Math.max(0, ...aT.map((id) => plannedLoad[id] || 0)) +
+      (a.reqA.shortCode === 'EF' ? 5 : 0) +
+      (aT.includes('t_tc') ? 5 : 0) +
+      (aT.includes('t_vm') ? 4 : 0);
     const bMax =
-      Math.max(0, ...blockTeachers(b).map((id) => plannedLoad[id] || 0)) + (b.reqA.shortCode === 'EF' ? 5 : 0);
+      Math.max(0, ...bT.map((id) => plannedLoad[id] || 0)) +
+      (b.reqA.shortCode === 'EF' ? 5 : 0) +
+      (bT.includes('t_tc') ? 5 : 0) +
+      (bT.includes('t_vm') ? 4 : 0);
     return bMax - aMax;
   });
 
@@ -991,7 +1014,7 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
       const ex = placedWindow[`${block.courseId}__${w.day}__${t}`];
       if (!ex) continue;
       if (codes.includes(ex.block.reqA.shortCode) || codes.includes(ex.block.reqB.shortCode)) {
-        score += 3500;
+        score += 6000;
       }
       if (strategyName === 'alternating') {
         const exC = [ex.block.reqA.shortCode, ex.block.reqB.shortCode];
@@ -1009,12 +1032,14 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
     }
     const allLow = tids.length > 0 && tids.every((tid) => (plannedLoad[tid] || 0) <= 26);
 
-    if (codes[0] === 'LENG' || codes[0] === 'MAT') {
-      const isC4FabianCra =
-        block.courseId === 'c4' && codes[0] === 'LENG' && (block.coA === 't_ff' || block.coB === 't_ff');
-      if (isC4FabianCra && w.t === 3 && (w.day === 1 || w.day === 3)) {
-        score += 15;
-      } else if (strategyName === 'balanced') {
+    if (block.courseId === 'c4' && codes[0] === 'LENG') {
+      // 4º Básico Lenguaje (Ariel): priorizar primeras horas (B1-B2), luego B3-B4; fuerte penalización en tarde
+      score += w.t === 0 ? 0 : w.t === 1 ? 60 : w.t === 2 ? 750 : 850;
+    } else if (block.courseId === 'c4' && codes[0] === 'MAT') {
+      // 4º Básico Matemática (Pedro + Tamara): primeros 4 bloques (B3-B4 facilita entrada más tarde de Tamara)
+      score += w.t === 1 ? 0 : w.t === 0 ? 15 : 9999;
+    } else if (codes[0] === 'LENG' || codes[0] === 'MAT') {
+      if (strategyName === 'balanced') {
         score += w.t === 0 ? 0 : w.t === 1 ? 5 : w.t === 2 ? 260 : 350;
       } else if (strategyName === 'compact') {
         score += w.t === 0 ? 0 : w.t === 1 ? 10 : w.t === 2 ? 170 : 250;
@@ -1022,18 +1047,13 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
         score += w.t === 0 ? 0 : w.t === 1 ? 8 : w.t === 2 ? 200 : 290;
       }
     } else if (codes[0] === 'EF') {
-      score += w.t === 3 ? 0 : w.t === 2 ? 15 : w.t === 1 ? 95 : 9999;
-    } else if (strategyName === 'alternating' && (codes[0] === 'HIST' || codes[0] === 'CN')) {
-      score += w.t === 1 ? 0 : w.t === 2 ? 4 : w.t === 3 ? 45 : 70;
+      // Educación Física: llenado estricto de abajo hacia arriba (B7-B8 -> B5-B6 -> B3-B4), nunca B1-B2
+      score += w.t === 3 ? 0 : w.t === 2 ? 25 : w.t === 1 ? 140 : 9999;
     } else if (allLow) {
-      if (strategyName === 'compact' && w.day >= 1) {
-        score += w.t === 3 ? 0 : w.t === 2 ? 6 : w.t === 1 ? 55 : 220;
-      } else {
-        score += w.t === 3 ? 0 : w.t === 2 ? 8 : w.t === 1 ? 50 : 160;
-      }
-    } else {
-      score += w.t === 2 ? 4 : w.t === 3 ? 6 : w.t === 1 ? 15 : 30;
+      // Docentes con pocas horas (<= 26h): llenar de abajo hacia arriba para que puedan entrar más tarde
+      score += w.t === 3 ? 0 : w.t === 2 ? 8 : w.t === 1 ? 75 : 280;
     }
+    // Docentes con más horas (>= 29h): neutral (sin priorizar bloques de clase o planificación)
 
     return score;
   };
@@ -1140,6 +1160,7 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
 
   const classPeriods = periods.filter((p) => p.type !== 'break');
   const humanTeachers = teachers.filter((t) => !t.isMultiCourseWorkshop);
+  const lowBottomUpIds = new Set(['t_vm', 't_tc', 't_ap', 't_fa', 't_dani']);
 
   const computeTeacherGapsAndDays = () => {
     let totalGaps = 0;
@@ -1147,8 +1168,15 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
     let maxGap = 0;
     let totalDays = 0;
     let monMissing = 0;
-    let lowEarlyTueFri = 0;
+    let lowEarly = 0;
     let singleClassPenalty = 0;
+    let c4LateBlocks = 0;
+    for (const w of windows) {
+      const o = placedWindow[`c4__${w.day}__${w.t}`];
+      if (o && o.block.reqA.shortCode === 'LENG' && w.t >= 2) c4LateBlocks++;
+    }
+    const c4LateExcess = c4LateBlocks > 1 ? (c4LateBlocks - 1) * 1800 : 0;
+
     for (const t of humanTeachers) {
       let monCount = 0;
       let tDays = 0;
@@ -1159,7 +1187,7 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
           if ((busyMap.get(`${t.id}__${d}__${p.id}`) || []).length > 0) {
             occ.push(idx);
             if (d === 0) monCount++;
-            if (d >= 1 && idx <= 1 && (plannedLoad[t.id] || 0) <= 26) lowEarlyTueFri++;
+            if (idx <= 1 && lowBottomUpIds.has(t.id)) lowEarly++;
           }
         });
         if (occ.length > 0) {
@@ -1176,7 +1204,7 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
             const g = Math.max(0, occ[occ.length - 1] - occ[0] + 1 - occ.length);
             totalGaps += g;
             if (g > maxGap) maxGap = g;
-            if (g >= 3) bigGapPenalty += g * g * 240;
+            if (g >= 3) bigGapPenalty += g * g * 350;
             else if (g === 2) bigGapPenalty += 130;
             else if (g === 1) bigGapPenalty += 25;
           }
@@ -1187,7 +1215,7 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
         singleClassPenalty += 380;
       }
     }
-    return { totalGaps, bigGapPenalty, maxGap, totalDays, monMissing, lowEarlyTueFri, singleClassPenalty };
+    return { totalGaps, bigGapPenalty, maxGap, totalDays, monMissing, lowEarly, singleClassPenalty, c4LateExcess };
   };
 
   const globalScore = () => {
@@ -1199,18 +1227,21 @@ function solveInstitutionalProposalVariant(items, strategyName, seedInit) {
       }
     }
     const stats = computeTeacherGapsAndDays();
-    total += stats.monMissing * 5000 + stats.bigGapPenalty + stats.singleClassPenalty;
+    total +=
+      stats.monMissing * 5000 +
+      stats.bigGapPenalty +
+      stats.singleClassPenalty +
+      stats.lowEarly * 110 +
+      stats.c4LateExcess;
     if (strategyName === 'compact') {
-      total += stats.totalGaps * 130 + stats.totalDays * 85 + stats.lowEarlyTueFri * 55;
-    } else if (strategyName === 'balanced') {
-      total += stats.totalGaps * 55 + stats.totalDays * 55;
+      total += stats.totalGaps * 130 + stats.totalDays * 85;
     } else {
-      total += stats.totalGaps * 55 + stats.totalDays * 55;
+      total += stats.totalGaps * 70 + stats.totalDays * 55;
     }
     return total;
   };
 
-  const passes = 12;
+  const passes = 16;
   for (let pass = 0; pass < passes; pass++) {
     let anyImproved = false;
     for (const c of courses) {
@@ -1391,29 +1422,32 @@ function generateInstitutionalThreeProposals({ silent = false } = {}) {
     {
       id: 'prop_v1',
       label: 'Versión 1',
-      enfoque: 'Equilibrio Estándar y Prioridad B1–B4',
+      enfoque: 'Mínima Ventana (20v) · Vale Mié Libre + Entrada Tardía',
       description:
-        'Prioriza Lenguaje y Matemática en B1–B4, otorga viernes libre completo a Katherine, Daniela y Valeska, evita días de 1 sola clase y asegura asistencia el lunes (Consejo).',
+        'Solo 20 ventanas totales (0v en Fabián, Pedro, Manuel y Francisco). Valeska miércoles libre (entra 10:05 Lun/Jue y 11:55 Mar), Tamara viernes libre (Lunes 8h sin ventanas), Katherine martes libre, 6/8 LENG Ariel en B1–B2 y 6/6 MAT 4º en B3–B4.',
       strategy: 'balanced',
-      seed: 313
+      seed: 2719,
+      vmFreeFri: false
     },
     {
       id: 'prop_v2',
       label: 'Versión 2',
-      enfoque: 'Compactación Docente (Menor Ventana y Días Libres)',
+      enfoque: 'Doble Día Libre Valeska (Mié + Vie) y 6/8 LENG B1–B2',
       description:
-        'Minimiza ventanas (0v en Fabián, Melissa y Francisco) y compacta jornadas en 4 días (viernes libre Katherine, Daniela y Valeska; martes libre Manuel), sin días sueltos de 1 clase.',
+        'Mantiene viernes libre de Valeska y suma miércoles libre (2 días libres, 0 ventanas). Tamara viernes libre (Lunes 7h), Katherine martes libre, 6/8 LENG Ariel en primeras horas (B1–B2), 6/6 MAT 4º en B3–B4 y 0v en Fabián y Manuel.',
       strategy: 'compact',
-      seed: 2719
+      seed: 101,
+      vmFreeFri: true
     },
     {
       id: 'prop_v3',
       label: 'Versión 3',
-      enfoque: 'Alternancia Cognitiva y Máximo de Días Libres',
+      enfoque: 'Alternancia 2º Ciclo (21v) · Vale Mié + Vie Libre',
       description:
-        'Alterna días de Lenguaje y Matemática en 2º ciclo y otorga día libre a 5 docentes (viernes Katherine/Daniela/Valeska, jueves Manuel, miércoles Ángela), manteniendo Ed. Física al cierre.',
+        'Solo 21 ventanas (0v en Ariel, Francisco, Ángela y Fabián; solo 2v en Tamara y Katherine). Valeska miércoles y viernes libres, Tamara viernes libre (Lunes 8h), Katherine martes libre y alternancia LENG/MAT en 2º ciclo.',
       strategy: 'alternating',
-      seed: 999
+      seed: 5557,
+      vmFreeFri: true
     }
   ];
 
@@ -1422,7 +1456,9 @@ function generateInstitutionalThreeProposals({ silent = false } = {}) {
       ...it,
       preferredPeriodIds: Array.isArray(it.preferredPeriodIds) ? [...it.preferredPeriodIds] : null
     }));
-    const solved = solveInstitutionalProposalVariant(itemsClone, spec.strategy, spec.seed);
+    const solved = solveInstitutionalProposalVariant(itemsClone, spec.strategy, spec.seed, {
+      vmFreeFri: spec.vmFreeFri
+    });
     return {
       id: spec.id,
       label: spec.label,
@@ -1613,11 +1649,11 @@ function renderAutoProposalsUI() {
   if (notesEl) {
     notesEl.classList.remove('hidden');
     notesEl.innerHTML = `
-      <strong>📌 Criterios institucionales aplicados:</strong>
+      <strong>📌 Criterios institucionales aplicados (planta 2027-1B):</strong>
       <ul>
-        <li><strong>5º Básico (Lenguaje y Historia):</strong> reservados como <em>POR ASIGNAR</em>; <strong>Ed. Física</strong> priorizada en bloques finales (<code>0</code> bloques en B1–B2).</li>
-        <li><strong>Apoyo CRA (5h):</strong> Fabián Figueroa en 4º Básico (LENG) y Tamara Cárdenas en 4º Básico (MAT) respetando su co-docencia parcial exacta.</li>
-        <li><strong>Validación integral:</strong> <strong>0 topones verificados matemáticamente en las 3 versiones</strong> y cobertura docente garantizada el día lunes.</li>
+        <li><strong>4º Básico y Ariel:</strong> Lenguaje (Ariel) priorizado en primeras horas (B1–B2) y Matemática 100% en B1–B4; <strong>Ed. Física</strong> estrictamente de abajo hacia arriba (<code>0</code> bloques en B1–B2) y asignaturas pares en bloques de 2 (90 min).</li>
+        <li><strong>Días libres y jornada docente:</strong> <strong>Valeska</strong> miércoles libre (y doble libre Mié+Vie en V2/V3, con clases movidas a lunes); <strong>Tamara Camus</strong> viernes libre (lunes reforzado con 7–8h); <strong>Katherine</strong> martes libre; docentes con pocas horas de abajo hacia arriba y docentes con más horas sin restricción de planificación.</li>
+        <li><strong>Consejo y validación:</strong> <strong>100% de docentes (12/12) asisten el lunes</strong>, apoyo CRA exacto (5h Fabián en 4º LENG y 5h Tamara en 4º MAT) y <strong>0 topones verificados matemáticamente en las 3 versiones</strong>.</li>
       </ul>
     `;
   }
